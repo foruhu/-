@@ -636,6 +636,8 @@ function introSyncFaceSliders() {
   const set = (id, v) => { const e = ov.querySelector(id); if (e) e.value = v; };
   set('#intro-fpx', Math.round(r.x / Math.max(1, L.w - r.sz) * 100));
   set('#intro-fpy', Math.round(r.y / Math.max(1, L.h - r.sz) * 100));
+  const fp = ov.querySelector('#intro-fprev'), sfc = introState.faces.find(q => q.key === introState.sel);
+  if (fp && sfc) { try { introDrawFaceTile(fp.getContext('2d'), sfc.canvas, 0, 0, 240, sfc.crop); } catch (e) { /* 見えなくても作業はできる */ } }
   const nm = ov.querySelector('#intro-fsel-name');
   const f = introState.faces.find(q => q.key === introState.sel);
   if (nm && f) nm.textContent = f.label;
@@ -755,7 +757,7 @@ function openIntroImage() {
   const smpf = introSamplesUsable() ? INTRO_SAMPLES.map((m, i) => fBtn('fs' + i, '見本：' + m.name, 'samples/' + m.file + '_s.webp')).join('') : '';
   ov.innerHTML = `<div style="max-width:560px;margin:0 auto;background:#18181c;border:1.5px solid #8b0000;border-radius:10px;color:#eee;min-height:100%;box-sizing:border-box;">
     <div style="position:sticky;top:0;z-index:2;background:#18181c;padding:10px 12px 6px;border-radius:10px 10px 0 0;">
-      <div style="color:#f0a0a0;font-weight:bold;margin-bottom:6px;">🌟 紹介画像</div>
+      <div style="color:#f0a0a0;font-weight:bold;margin-bottom:6px;display:flex;align-items:center;gap:8px;">🌟 紹介画像 <button type="button" class="sec" id="intro-big" style="margin-left:auto;padding:3px 10px;font-size:.8rem;">🔍 大きく見る</button></div>
       <canvas id="intro-canvas" width="1080" height="1350" style="max-width:100%;max-height:40vh;display:block;margin:0 auto;border:1px solid #444;border-radius:6px;background:#000;"></canvas>
       <div id="intro-status" style="display:none;font-size:.78rem;margin-top:6px;line-height:1.5;"></div>
     </div>
@@ -800,7 +802,8 @@ function openIntroImage() {
       </div>
       ${smpf ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">見本の立ち絵</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${smpf}</div>` : ''}
       <div id="intro-fpos" style="margin-top:8px;font-size:.82rem;">
-        <div style="font-size:.78rem;color:#ffd54a;margin-top:4px;">顔の切り出し（黄色い枠で選んだ札だけが動きます）</div>
+        <div style="font-size:.78rem;color:#ffd54a;margin-top:4px;">顔の切り出し</div>
+        <label style="display:block;margin:3px 0;font-size:.82rem;"><input type="checkbox" id="intro-fall" checked> 全部の札を、いっしょに調整する（外すと、黄色い枠で選んだ札だけ動きます）</label>
         <div>顔の大きさ <input type="range" id="intro-fz" min="100" max="600" step="5" value="160" style="vertical-align:middle;width:55%;"> <span id="intro-fz-v">160%</span></div>
         <div>左右 <input type="range" id="intro-fx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
         <div>上下 <input type="range" id="intro-fy" min="0" max="100" step="1" value="20" style="vertical-align:middle;width:60%;"></div>
@@ -809,6 +812,7 @@ function openIntroImage() {
         <div style="font-size:.74rem;color:#aaa;margin:4px 0;">下の画像をタップして札を選ぶと(黄色い枠)、プレビューでドラッグするか、下のスライダーで動かせます。</div>
         <div id="intro-fsel" style="display:none;border:1px solid #555;border-radius:8px;padding:6px 8px;margin:6px 0;">
           <div style="font-size:.78rem;color:#ffd54a;">選んでいる札：<span id="intro-fsel-name"></span></div>
+          <canvas id="intro-fprev" width="240" height="240" style="display:block;width:min(240px,60vw);height:auto;margin:6px auto;border:1px solid #666;border-radius:4px;background:#000;"></canvas>
           <div>左右 <input type="range" id="intro-fpx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
           <div>上下 <input type="range" id="intro-fpy" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
           <button type="button" class="sec" id="intro-f-del">この札を外す</button>
@@ -937,13 +941,38 @@ function introWire(ov, saved) {
   });
   q('#intro-f-none').onclick = () => { [...introState.faces].forEach(f => introRemoveFace(f.key)); };
   const selCrop = () => (introState.faces.find(q2 => q2.key === introState.sel) || {}).crop;
-  q('#intro-fz').addEventListener('input', e => { const c = selCrop(); if (c) { c.z = Number(e.target.value) / 100; ov.querySelector('#intro-fz-v').textContent = Math.round(c.z * 100) + '%'; introRenderSoon(); } });
-  q('#intro-fx').addEventListener('input', e => { const c = selCrop(); if (c) { c.x = Number(e.target.value) / 100; introRenderSoon(); } });
-  q('#intro-fy').addEventListener('input', e => { const c = selCrop(); if (c) { c.y = Number(e.target.value) / 100; introRenderSoon(); } });
+  const allMode = () => !!(q('#intro-fall') && q('#intro-fall').checked);
+  // スライダーを動かした分を、選んでいる札(「いっしょに」のときは全部の札)に反映する。札ごとの違いは保つ
+  const applyCrop = (key, fn) => {
+    const c = selCrop();
+    if (!c) return;
+    const targets = allMode() ? introState.faces.map(f => f.crop) : [c];
+    fn(c, targets);
+    introRenderSoon();
+  };
+  q('#intro-fz').addEventListener('input', e => {
+    const nv = Math.max(1, Number(e.target.value) / 100);
+    applyCrop('z', (c, ts) => { const k = nv / c.z; ts.forEach(t => { t.z = Math.max(1, Math.min(6, t.z * k)); }); });
+    ov.querySelector('#intro-fz-v').textContent = Math.round(nv * 100) + '%';
+  });
+  q('#intro-fx').addEventListener('input', e => {
+    const nv = Number(e.target.value) / 100;
+    applyCrop('x', (c, ts) => { const d = nv - c.x; ts.forEach(t => { t.x = Math.max(0, Math.min(1, t.x + d)); }); });
+  });
+  q('#intro-fy').addEventListener('input', e => {
+    const nv = Number(e.target.value) / 100;
+    applyCrop('y', (c, ts) => { const d = nv - c.y; ts.forEach(t => { t.y = Math.max(0, Math.min(1, t.y + d)); }); });
+  });
   q('#intro-f-same').onclick = () => { const c = selCrop(); if (c) { introState.faces.forEach(f => { f.crop = Object.assign({}, c); }); introRenderSoon(); } };
   q('#intro-fpx').addEventListener('input', e => introMoveSelFace('x', Number(e.target.value)));
   q('#intro-fpy').addEventListener('input', e => introMoveSelFace('y', Number(e.target.value)));
   q('#intro-f-del').onclick = () => { if (introState.sel) introRemoveFace(introState.sel); };
+  q('#intro-big').onclick = () => {
+    const cv = q('#intro-canvas'), big = cv.dataset.big !== '1';
+    cv.dataset.big = big ? '1' : '0';
+    cv.style.maxHeight = big ? '68vh' : '40vh';
+    q('#intro-big').textContent = big ? '🔍 小さく戻す' : '🔍 大きく見る';
+  };
   q('#intro-fs').addEventListener('input', e => { introState.fscale = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
   q('#intro-f-reset').onclick = () => { introState.faces.forEach(f => { f.pos = null; }); introState.fscale = 1; q('#intro-fs').value = 100; introSyncControls(); introRenderSoon(); };
   // プレビューの上で、差分の札をドラッグして動かす(マウスも指も同じ)
