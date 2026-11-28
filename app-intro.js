@@ -802,17 +802,18 @@ function openIntroImage() {
       </div>
       ${smpf ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">見本の立ち絵</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${smpf}</div>` : ''}
       <div id="intro-fpos" style="margin-top:8px;font-size:.82rem;">
-        <div style="font-size:.78rem;color:#ffd54a;margin-top:4px;">顔の切り出し</div>
-        <label style="display:block;margin:3px 0;font-size:.82rem;"><input type="checkbox" id="intro-fall" checked> 全部の札を、いっしょに調整する（外すと、黄色い枠で選んだ札だけ動きます）</label>
-        <div>顔の大きさ <input type="range" id="intro-fz" min="100" max="600" step="5" value="160" style="vertical-align:middle;width:55%;"> <span id="intro-fz-v">160%</span></div>
-        <div>左右 <input type="range" id="intro-fx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
-        <div>上下 <input type="range" id="intro-fy" min="0" max="100" step="1" value="20" style="vertical-align:middle;width:60%;"></div>
-        <button type="button" class="sec" id="intro-f-same" style="margin:4px 0;">この切り出しを、全部の札にそろえる</button>
         <div>差分の札の大きさ <input type="range" id="intro-fs" min="50" max="200" step="5" value="100" style="vertical-align:middle;width:45%;"> <span id="intro-fs-v">100%</span></div>
         <div style="font-size:.74rem;color:#aaa;margin:4px 0;">下の画像をタップして札を選ぶと(黄色い枠)、プレビューでドラッグするか、下のスライダーで動かせます。</div>
         <div id="intro-fsel" style="display:none;border:1px solid #555;border-radius:8px;padding:6px 8px;margin:6px 0;">
           <div style="font-size:.78rem;color:#ffd54a;">選んでいる札：<span id="intro-fsel-name"></span></div>
           <canvas id="intro-fprev" width="240" height="240" style="display:block;width:min(240px,60vw);height:auto;margin:6px auto;border:1px solid #666;border-radius:4px;background:#000;"></canvas>
+        <div style="font-size:.78rem;color:#ffd54a;margin-top:4px;">顔の切り出し（上の拡大を見ながら）</div>
+        <label style="display:block;margin:3px 0;font-size:.82rem;"><input type="checkbox" id="intro-fall" checked> 全部の札を、いっしょに調整する（外すと、黄色い枠で選んだ札だけ動きます）</label>
+        <div>顔の大きさ <input type="range" id="intro-fz" min="100" max="600" step="5" value="160" style="vertical-align:middle;width:55%;"> <span id="intro-fz-v">160%</span></div>
+        <div>左右 <input type="range" id="intro-fx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
+        <div>上下 <input type="range" id="intro-fy" min="0" max="100" step="1" value="20" style="vertical-align:middle;width:60%;"></div>
+        <button type="button" class="sec" id="intro-f-same" style="margin:4px 0;">この切り出しを、全部の札にそろえる</button>
+          <div style="font-size:.78rem;color:#ffd54a;margin-top:8px;">札を置く場所</div>
           <div>左右 <input type="range" id="intro-fpx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
           <div>上下 <input type="range" id="intro-fpy" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
           <button type="button" class="sec" id="intro-f-del">この札を外す</button>
