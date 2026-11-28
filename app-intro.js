@@ -531,20 +531,30 @@ function introDrawFaceTile(ctx, src, x, y, sz, st) {
 }
 function introDrawFaces(ctx, W, H, st, limit) {
   const fl = (st.faces || []).slice(0, INTRO_FACE_MAX);
+  st.faceRects = [];
   if (!fl.length) return;
-  const gap = 12;
+  const gap = 12, sc = st.fscale || 1;
   let sz = 130, pos;
   if (st.layout === 'b') {
+    sz = Math.round(130 * sc);
     const total = fl.length * sz + (fl.length - 1) * gap;
     pos = i => [Math.round((W - total) / 2) + i * (sz + gap), 1292];
   } else if (st.layout === 'h') {
+    sz = Math.round(130 * sc);
     pos = i => [670, 60 + i * (sz + gap)];
   } else {
     sz = 120;
     if (limit) sz = Math.max(70, Math.min(120, Math.floor((limit - 236 - (fl.length - 1) * 10) / fl.length)));
+    sz = Math.round(sz * sc);
     pos = i => [W - 56 - sz, 236 + i * (sz + 10)];
   }
-  fl.forEach((f, i) => { const [x, y] = pos(i); introDrawFaceTile(ctx, f.canvas, x, y, sz, st); });
+  fl.forEach((f, i) => {
+    let [x, y] = pos(i);
+    if (f.pos) { x = Math.round(f.pos.x * W); y = Math.round(f.pos.y * H); }
+    x = Math.max(0, Math.min(W - sz, x)); y = Math.max(0, Math.min(H - sz, y));
+    st.faceRects.push({ key: f.key, x, y, sz });
+    introDrawFaceTile(ctx, f.canvas, x, y, sz, st);
+  });
 }
 // 顔を切り出す初めの位置。縦に長い全身の絵なら上のほうを大きめに、バストアップなど縦が短い絵なら、上を合わせてそのまま正方形に
 function introFaceDefaults(w, h) {
@@ -559,6 +569,14 @@ async function introReadFileShrunk(file) {
   if (!file) throw new Error('none');
   if (file.type && !/^image\//.test(file.type)) throw new Error('type');
   if (file.size > INTRO_FILE_MAX) throw new Error('big');
+  // まず、ふつうの方法(確実)で読んで縮める。メモリ不足などで読めなかったときだけ、読み込みの時点で縮める方法を試す
+  let firstErr = null;
+  try {
+    const img = await introReadFile(file);
+    const cv = introShrink(img);
+    img.src = '';
+    return cv;
+  } catch (e) { firstErr = e; }
   if (typeof createImageBitmap === 'function') {
     let bm = null;
     try {
@@ -568,13 +586,10 @@ async function introReadFileShrunk(file) {
       cv.width = Math.max(1, Math.round(bm.width * k)); cv.height = Math.max(1, Math.round(bm.height * k));
       const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(bm, 0, 0, cv.width, cv.height);
       return cv;
-    } catch (e) { /* 読めなかったら、ふつうの方法で試す */ }
+    } catch (e) { /* どちらもだめ */ }
     finally { if (bm && bm.close) bm.close(); }
   }
-  const img = await introReadFile(file);
-  const cv = introShrink(img);
-  img.src = '';
-  return cv;
+  throw firstErr;
 }
 async function introAddFace(key, label, src) {
   if (!introState) return;
@@ -690,7 +705,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], fz: 1.6, fx: 0.5, fy: 0.2 };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], fscale: 1, faceRects: [], fz: 1.6, fx: 0.5, fy: 0.2 };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -754,6 +769,9 @@ function openIntroImage() {
         <div>顔の大きさ <input type="range" id="intro-fz" min="100" max="600" step="5" value="160" style="vertical-align:middle;width:55%;"> <span id="intro-fz-v">160%</span></div>
         <div>左右 <input type="range" id="intro-fx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
         <div>上下 <input type="range" id="intro-fy" min="0" max="100" step="1" value="20" style="vertical-align:middle;width:60%;"></div>
+        <div>差分の札の大きさ <input type="range" id="intro-fs" min="50" max="200" step="5" value="100" style="vertical-align:middle;width:45%;"> <span id="intro-fs-v">100%</span></div>
+        <div style="font-size:.74rem;color:#aaa;margin:4px 0;">上のプレビューで、差分の札をドラッグすると、好きな場所に動かせます。</div>
+        <button type="button" class="sec" id="intro-f-reset">札の位置をもどす</button>
       </div>
       <div style="${h}">載せる項目（名前とクラスは、いつも載ります）</div>
       ${INTRO_SHOW_ITEMS.map(([k, n]) => `<label style="${lab}"><input type="checkbox" class="intro-show" data-k="${k}" ${introState.show[k] ? 'checked' : ''}> ${n}</label>`).join('')}
@@ -792,6 +810,7 @@ function introSyncControls() {
     });
   }
   ov.querySelectorAll('.intro-fc').forEach(b => { b.style.borderColor = introState.faces.some(f => f.key === b.dataset.key) ? '#fff' : '#555'; });
+  ov.querySelector('#intro-fs-v').textContent = Math.round(introState.fscale * 100) + '%';
   ov.querySelector('#intro-fz-v').textContent = Math.round(introState.fz * 100) + '%';
   ov.querySelector('#intro-fpos').style.opacity = introState.faces.length ? '1' : '.45';
   ov.querySelector('#intro-pos').style.opacity = introState.pImg ? '1' : '.45';
@@ -814,7 +833,7 @@ function introWire(ov, saved) {
   ov.addEventListener('click', e => { if (e.target === ov) introCloseDialog(); });
   q('#intro-cancel').onclick = introCloseDialog;
   q('#intro-scenario').addEventListener('input', e => { introState.scenario = e.target.value.slice(0, 40); introRenderSoon(); });
-  ov.querySelectorAll('input[name="intro-layout"]').forEach(r => r.addEventListener('change', () => { introState.layout = r.value; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
+  ov.querySelectorAll('input[name="intro-layout"]').forEach(r => r.addEventListener('change', () => { introState.layout = r.value; introState.faces.forEach(f => { f.pos = null; }); introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   ov.querySelectorAll('.intro-sw').forEach(b => b.addEventListener('click', () => { introState.bg = b.dataset.bg; introState.bgImg = null; introState.fileError = ''; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   q('#intro-bg-file').onclick = () => q('#intro-bg-input').click();
   q('#intro-bg-input').addEventListener('change', ev => {
@@ -872,6 +891,36 @@ function introWire(ov, saved) {
   q('#intro-fz').addEventListener('input', e => { introState.fz = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
   q('#intro-fx').addEventListener('input', e => { introState.fx = Number(e.target.value) / 100; introRenderSoon(); });
   q('#intro-fy').addEventListener('input', e => { introState.fy = Number(e.target.value) / 100; introRenderSoon(); });
+  q('#intro-fs').addEventListener('input', e => { introState.fscale = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
+  q('#intro-f-reset').onclick = () => { introState.faces.forEach(f => { f.pos = null; }); introState.fscale = 1; q('#intro-fs').value = 100; introSyncControls(); introRenderSoon(); };
+  // プレビューの上で、差分の札をドラッグして動かす(マウスも指も同じ)
+  (() => {
+    const cv = q('#intro-canvas');
+    cv.style.touchAction = 'none';
+    let drag = null;
+    const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    const hit = (x, y) => { const rs = (introState.faceRects || []); for (let i = rs.length - 1; i >= 0; i--) { const r = rs[i]; if (x >= r.x && x <= r.x + r.sz && y >= r.y && y <= r.y + r.sz) return r; } return null; };
+    cv.addEventListener('pointerdown', e => {
+      if (!introState) return;
+      const [x, y] = pt(e), r = hit(x, y);
+      if (!r) return;
+      drag = { key: r.key, dx: x - r.x, dy: y - r.y };
+      try { cv.setPointerCapture(e.pointerId); } catch (er) { /* なくても動く */ }
+      e.preventDefault();
+    });
+    cv.addEventListener('pointermove', e => {
+      if (!introState) return;
+      const [x, y] = pt(e);
+      if (!drag) { cv.style.cursor = hit(x, y) ? 'grab' : ''; return; }
+      const f = introState.faces.find(q2 => q2.key === drag.key), r = (introState.faceRects || []).find(q2 => q2.key === drag.key);
+      if (!f || !r) return;
+      f.pos = { x: Math.max(0, Math.min(cv.width - r.sz, x - drag.dx)) / cv.width, y: Math.max(0, Math.min(cv.height - r.sz, y - drag.dy)) / cv.height };
+      cv.style.cursor = 'grabbing';
+      introRenderSoon();
+    });
+    const end = () => { drag = null; cv.style.cursor = ''; };
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  })();
   ov.querySelectorAll('.intro-show').forEach(c => c.addEventListener('change', () => { introState.show[c.dataset.k] = !!c.checked; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   q('#intro-save').onclick = () => {
     const cv = q('#intro-canvas');
