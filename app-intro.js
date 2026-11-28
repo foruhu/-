@@ -511,12 +511,12 @@ function introShrink(img) {
   const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, cv.width, cv.height);
   return cv;
 }
-function introDrawFaceTile(ctx, src, x, y, sz, st) {
+function introDrawFaceTile(ctx, src, x, y, sz, st) {   // st には、その札の切り出し {z, x, y} を渡す
   ctx.save();
   ctx.fillStyle = 'rgba(16,10,10,.92)'; ctx.fillRect(x, y, sz, sz);
   ctx.beginPath(); ctx.rect(x, y, sz, sz); ctx.clip();
-  const w = src.width, h = src.height, side = Math.min(w, h) / st.fz;
-  const sx = st.fx * w - side / 2, sy = st.fy * h - side / 2;
+  const w = src.width, h = src.height, side = Math.min(w, h) / st.z;
+  const sx = st.x * w - side / 2, sy = st.y * h - side / 2;
   const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(w, sx + side), y1 = Math.min(h, sy + side);
   if (x1 > x0 && y1 > y0) {
     const k = sz / side;
@@ -553,7 +553,7 @@ function introDrawFaces(ctx, W, H, st, limit) {
     if (f.pos) { x = Math.round(f.pos.x * W); y = Math.round(f.pos.y * H); }
     x = Math.max(0, Math.min(W - sz, x)); y = Math.max(0, Math.min(H - sz, y));
     st.faceRects.push({ key: f.key, x, y, sz });
-    introDrawFaceTile(ctx, f.canvas, x, y, sz, st);
+    introDrawFaceTile(ctx, f.canvas, x, y, sz, f.crop || { z: 1.6, x: 0.5, y: 0.2 });
   });
 }
 // 顔を切り出す初めの位置。縦に長い全身の絵なら上のほうを大きめに、バストアップなど縦が短い絵なら、上を合わせてそのまま正方形に
@@ -562,6 +562,12 @@ function introFaceDefaults(w, h) {
   if (ar >= 1.8) return { z: 1.6, x: 0.5, y: 0.2 };
   if (ar >= 1.2) return { z: 1.0, x: 0.5, y: Math.min(0.5, (w / 2) / h) };
   return { z: 1.0, x: 0.5, y: 0.5 };
+}
+// 表情差分の顔の切り出し(札ごと)。全身の絵の頭のあたり(上の3分の1ほど)を、正方形に切る
+function introFaceCrop(w, h) {
+  const m = Math.min(w, h), ar = h / w;
+  const side = Math.min(m, h * (ar >= 1.45 ? 0.25 : 0.28));
+  return { z: Math.min(6, m / side), x: 0.5, y: Math.min(1 - side / (2 * h), 0.05 + side / (2 * h)) };
 }
 // ファイルを読み、縮めた canvas にして返す。大きな写真を何枚も続けて読むと、スマホ(特にiPhone)はメモリが足りなくなるので、
 // 読み込みの時点で小さくする(createImageBitmap)。使えない端末では、ふつうに読んでから縮める
@@ -599,17 +605,11 @@ async function introAddFace(key, label, src) {
     const cvf = (typeof src === 'string') ? introShrink(await introLoadImage(src)) : await introReadFileShrunk(src);
     if (!introState) return;
     if (introState.faces.length >= INTRO_FACE_MAX) return;
-    if (!introState.faces.length) {
-      const d = introFaceDefaults(cvf.width, cvf.height);
-      introState.fz = d.z; introState.fx = d.x; introState.fy = d.y;
-      const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
-      set('intro-fz', Math.round(d.z * 100)); set('intro-fx', Math.round(d.x * 100)); set('intro-fy', Math.round(d.y * 100));
-    }
     const tc = document.createElement('canvas'), tk = Math.min(1, 108 / Math.max(cvf.width, cvf.height));
     tc.width = Math.max(1, Math.round(cvf.width * tk)); tc.height = Math.max(1, Math.round(cvf.height * tk));
     tc.getContext('2d').drawImage(cvf, 0, 0, tc.width, tc.height);
     let thumb = ''; try { thumb = tc.toDataURL('image/png'); } catch (e2) { thumb = ''; }
-    introState.faces.push({ key, label, canvas: cvf, thumb });
+    introState.faces.push({ key, label, canvas: cvf, thumb, crop: introFaceCrop(cvf.width, cvf.height) });
     introState.sel = key;
     introState.fileError = '';
   } catch (e) {
@@ -739,7 +739,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, fscale: 1, faceRects: [], fz: 1.6, fx: 0.5, fy: 0.2 };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -800,9 +800,11 @@ function openIntroImage() {
       </div>
       ${smpf ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">見本の立ち絵</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${smpf}</div>` : ''}
       <div id="intro-fpos" style="margin-top:8px;font-size:.82rem;">
+        <div style="font-size:.78rem;color:#ffd54a;margin-top:4px;">顔の切り出し（黄色い枠で選んだ札だけが動きます）</div>
         <div>顔の大きさ <input type="range" id="intro-fz" min="100" max="600" step="5" value="160" style="vertical-align:middle;width:55%;"> <span id="intro-fz-v">160%</span></div>
         <div>左右 <input type="range" id="intro-fx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
         <div>上下 <input type="range" id="intro-fy" min="0" max="100" step="1" value="20" style="vertical-align:middle;width:60%;"></div>
+        <button type="button" class="sec" id="intro-f-same" style="margin:4px 0;">この切り出しを、全部の札にそろえる</button>
         <div>差分の札の大きさ <input type="range" id="intro-fs" min="50" max="200" step="5" value="100" style="vertical-align:middle;width:45%;"> <span id="intro-fs-v">100%</span></div>
         <div style="font-size:.74rem;color:#aaa;margin:4px 0;">下の画像をタップして札を選ぶと(黄色い枠)、プレビューでドラッグするか、下のスライダーで動かせます。</div>
         <div id="intro-fsel" style="display:none;border:1px solid #555;border-radius:8px;padding:6px 8px;margin:6px 0;">
@@ -852,7 +854,12 @@ function introSyncControls() {
   ov.querySelectorAll('.intro-fc').forEach(b => { b.style.borderColor = introState.sel === b.dataset.key ? '#ffd54a' : (introState.faces.some(f => f.key === b.dataset.key) ? '#fff' : '#555'); });
   introSyncFaceSliders();
   ov.querySelector('#intro-fs-v').textContent = Math.round(introState.fscale * 100) + '%';
-  ov.querySelector('#intro-fz-v').textContent = Math.round(introState.fz * 100) + '%';
+  const sf = introState.faces.find(q => q.key === introState.sel);
+  if (sf) {
+    const cs = (id, v) => { const e = ov.querySelector(id); if (e) e.value = v; };
+    cs('#intro-fz', Math.round(sf.crop.z * 100)); cs('#intro-fx', Math.round(sf.crop.x * 100)); cs('#intro-fy', Math.round(sf.crop.y * 100));
+  }
+  ov.querySelector('#intro-fz-v').textContent = sf ? Math.round(sf.crop.z * 100) + '%' : '-';
   ov.querySelector('#intro-fpos').style.opacity = introState.faces.length ? '1' : '.45';
   ov.querySelector('#intro-pos').style.opacity = introState.pImg ? '1' : '.45';
 }
@@ -929,9 +936,11 @@ function introWire(ov, saved) {
     for (const f of files) { if (!introState) return; await introAddFace('ff' + (++introFaceSeq), (f.name || '画像').replace(/\.[^.]+$/, '').slice(0, 20), f); }
   });
   q('#intro-f-none').onclick = () => { [...introState.faces].forEach(f => introRemoveFace(f.key)); };
-  q('#intro-fz').addEventListener('input', e => { introState.fz = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
-  q('#intro-fx').addEventListener('input', e => { introState.fx = Number(e.target.value) / 100; introRenderSoon(); });
-  q('#intro-fy').addEventListener('input', e => { introState.fy = Number(e.target.value) / 100; introRenderSoon(); });
+  const selCrop = () => (introState.faces.find(q2 => q2.key === introState.sel) || {}).crop;
+  q('#intro-fz').addEventListener('input', e => { const c = selCrop(); if (c) { c.z = Number(e.target.value) / 100; ov.querySelector('#intro-fz-v').textContent = Math.round(c.z * 100) + '%'; introRenderSoon(); } });
+  q('#intro-fx').addEventListener('input', e => { const c = selCrop(); if (c) { c.x = Number(e.target.value) / 100; introRenderSoon(); } });
+  q('#intro-fy').addEventListener('input', e => { const c = selCrop(); if (c) { c.y = Number(e.target.value) / 100; introRenderSoon(); } });
+  q('#intro-f-same').onclick = () => { const c = selCrop(); if (c) { introState.faces.forEach(f => { f.crop = Object.assign({}, c); }); introRenderSoon(); } };
   q('#intro-fpx').addEventListener('input', e => introMoveSelFace('x', Number(e.target.value)));
   q('#intro-fpy').addEventListener('input', e => introMoveSelFace('y', Number(e.target.value)));
   q('#intro-f-del').onclick = () => { if (introState.sel) introRemoveFace(introState.sel); };
