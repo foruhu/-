@@ -49,13 +49,12 @@ function introLoadPrefs() {
     layout: INTRO_LAYOUTS[o.layout] ? o.layout : 'v',
     bg: INTRO_BGS.some(b => b.id === o.bg) ? o.bg : 'necro',
     dim: (typeof o.dim === 'number' && o.dim >= 0 && o.dim <= 0.7) ? o.dim : 0.3,
-    show,
-    exsize: o.exsize === 'cc' ? 'cc' : 'std'
+    show
   };
 }
 function introSavePrefs() {
   if (!introState) return;
-  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show, exsize: introState.exsize })); } catch (e) { /* 残せなくても、使うには困らない */ }
+  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show })); } catch (e) { /* 残せなくても、使うには困らない */ }
 }
 
 // ---------- 画像の読み込み ----------
@@ -593,6 +592,45 @@ function introFaceDefaults(w, h) {
   return { z: 1.0, x: 0.5, y: 0.5 };
 }
 // 表情差分の顔の切り出し(札ごと)。全身の絵の頭のあたり(上の3分の1ほど)を、正方形に切る
+// 表情差分の顔だけを、正方形のアイコンにして保存する(1枚ならPNG、2枚以上はZIP)。切り出し・書き出しは、アイコン調整と同じ
+async function introSaveFaceIcons() {
+  const msg = document.getElementById('intro-f-iconmsg');
+  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.style.color = bad ? '#ff9a9a' : '#9fd8ff'; msg.style.display = t ? '' : 'none'; } };
+  const btn = document.getElementById('intro-f-icons');
+  if (introState.iconBusy) return;
+  if (!introState.faces.length) { say('先に、表情差分の画像を選んでください', true); return; }
+  if (typeof cciBuildOne !== 'function' || typeof cciMakeZip !== 'function') { say('アイコンの書き出し機能を読み込めていません。ページを開き直してください', true); return; }
+  introState.iconBusy = true; if (btn) btn.disabled = true;
+  try {
+    const size = (typeof cciLoadPrefs === 'function' && cciLoadPrefs().size) || 480;
+    const base = cciSafeName((document.getElementById('name')?.value || '').trim() || 'icon');
+    const done = [], failed = [];
+    for (let i = 0; i < introState.faces.length; i++) {
+      const f = introState.faces[i];
+      say(`書き出し中… ${i + 1}/${introState.faces.length}枚目`, false);
+      await new Promise(r => setTimeout(r, 0));
+      try {
+        const r = await cciBuildOne({ canvas: f.canvas }, { size, bgMode: 'none', bgColor: '#ffffff', zoom: f.crop.z, cx: f.crop.x, cy: f.crop.y });
+        done.push({ f, blob: r.blob, size: r.size });
+      } catch (e) { failed.push(f.label); }
+    }
+    if (!done.length) { say('どの画像も1MB以内に収められませんでした', true); return; }
+    const names = done.map(d => `${base}_${cciSafeName(d.f.label)}_${d.size}.png`);
+    const used = {};
+    names.forEach((n, i) => { used[n] = (used[n] || 0) + 1; if (used[n] > 1) names[i] = n.replace(/\.png$/, `_${used[n]}.png`); });
+    if (done.length === 1) cciDownloadBlob(done[0].blob, names[0]);
+    else {
+      const files = [];
+      for (let i = 0; i < done.length; i++) files.push({ name: names[i], data: new Uint8Array(await done[i].blob.arrayBuffer()) });
+      cciDownloadBlob(cciMakeZip(files), `${base}_表情アイコン.zip`);
+    }
+    say(`✔ ${done.length}枚のアイコンを書き出しました${done.length > 1 ? '（ZIP）' : ''}` + (failed.length ? `　※収められなかった画像：${failed.join('、')}` : ''), failed.length > 0);
+  } catch (e) {
+    say('書き出せませんでした。（' + (e && e.message ? e.message : e) + '）', true);
+  } finally {
+    introState.iconBusy = false; if (btn) btn.disabled = false;
+  }
+}
 function introFaceCrop(w, h) {
   const m = Math.min(w, h), ar = h / w;
   const side = Math.min(m, h * (ar >= 1.45 ? 0.25 : 0.28));
@@ -912,7 +950,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, exsize: prefs.exsize, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -1001,12 +1039,12 @@ function openIntroImage() {
         <label style="display:block;margin:6px 0 3px;"><input type="checkbox" id="intro-fcapon"> 札の下に、名前を載せる</label>
         <button type="button" class="sec" id="intro-f-undo" disabled style="margin-right:6px;">↶ 元に戻す</button>
         <button type="button" class="sec" id="intro-f-reset">札の位置をもどす</button>
+        <div style="margin-top:8px;"><button type="button" class="sec" id="intro-f-icons">顔のアイコンだけ保存（ココフォリア用）</button></div>
+        <div id="intro-f-iconmsg" style="display:none;font-size:.78rem;margin-top:4px;line-height:1.5;"></div>
       </div>
       </details>
       <div style="${h}">載せる項目（名前とクラスは、いつも載ります）</div>
       ${INTRO_SHOW_ITEMS.map(([k, n]) => `<label style="${lab}"><input type="checkbox" class="intro-show" data-k="${k}" ${introState.show[k] ? 'checked' : ''}> ${n}</label>`).join('')}
-      <div style="${h}">保存するサイズ</div>
-      <select id="intro-exsize"><option value="std">そのまま（高画質）</option><option value="cc">ココフォリア用（24の倍数・1MB以内・高さ720px以下）</option></select>
       <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;">
         <button type="button" class="sec" id="intro-cancel">やめる</button>
         <button type="button" id="intro-save">画像を保存する</button>
@@ -1175,8 +1213,6 @@ function introWire(ov, saved) {
   q('#intro-f-right').onclick = () => introMoveOrder(1);
   q('#intro-fcapon').addEventListener('change', e => { introState.showCap = !!e.target.checked; introRenderSoon(); });
   q('#intro-fcap').addEventListener('input', e => { introUndoGesture(); const f = introState.faces.find(q2 => q2.key === introState.sel); if (f) { f.cap = e.target.value.slice(0, 12); introRenderSoon(); } });
-  q('#intro-exsize').value = introState.exsize;
-  q('#intro-exsize').addEventListener('change', e => { introState.exsize = e.target.value === 'cc' ? 'cc' : 'std'; introSavePrefs(); });
   q('#intro-f-del').onclick = () => { if (introState.sel) introRemoveFace(introState.sel); };
   q('#intro-big').onclick = () => {
     const cv = q('#intro-canvas'), big = cv.dataset.big !== '1';
@@ -1185,6 +1221,7 @@ function introWire(ov, saved) {
     q('#intro-big').textContent = big ? '🔍 小さく戻す' : '🔍 大きく見る';
   };
   q('#intro-fs').addEventListener('input', e => { introUndoGesture(); introState.fscale = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
+  q('#intro-f-icons').onclick = () => introSaveFaceIcons();
   q('#intro-f-reset').onclick = () => { introPushUndo(); introState.faces.forEach(f => { f.pos = null; }); introState.fscale = 1; q('#intro-fs').value = 100; introSyncControls(); introRenderSoon(); };
   // プレビューの上で、差分の札をドラッグして動かす(マウスも指も同じ)
   (() => {
@@ -1221,38 +1258,10 @@ function introWire(ov, saved) {
     try { introDraw(cv, introState, introGatherData()); } catch (e) { introState.hilite = true; introSetStatus('画像を作れませんでした。（' + (e && e.message ? e.message : e) + '）', true); return; }
     const nm = (introGatherData().name || 'character').replace(/[\\/:*?"<>|]/g, '_');
     const back = () => { if (introState) { introState.hilite = true; introRenderSoon(); } };
-    if (introState.exsize === 'cc') {
-      introFitCoCoCanvas(cv, introState.layout).then(r => {
-        if (!r) { introSetStatus('1MB以内に収められませんでした。「そのまま」で保存してください', true); back(); return; }
-        introSetStatus(`✔ ココフォリア用に${r.cv.width}×${r.cv.height}で保存します（約${Math.round(r.bytes / 1024)}KB）`, false);
-        return Promise.resolve(exportIntroImage(r.cv, nm + '_紹介_ココフォリア用.png')).then(back, back);
-      }).catch(() => { introSetStatus('保存できませんでした。もう一度お試しください', true); back(); });
-      return;
-    }
     Promise.resolve(exportIntroImage(cv, nm + '_紹介.png')).then(back, back);
   };
 }
 
-// ココフォリア用：縦横が24の倍数で、1枚1MB以内、高さ720px以下。型ごとの大きさ(大きい順)を試して、収まる最初のものにする
-const INTRO_COCO_SIZES = {
-  h: [[1152, 648], [768, 432]],
-  v: [[576, 720], [384, 480]],
-  b: [[480, 720], [336, 504]]
-};
-async function introFitCoCoCanvas(src, layout) {
-  const list = INTRO_COCO_SIZES[layout] || INTRO_COCO_SIZES.h;
-  for (const [w, h] of list) {
-    const cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
-    const c = cv.getContext('2d');
-    c.imageSmoothingQuality = 'high';
-    c.drawImage(src, 0, 0, w, h);
-    const blob = await new Promise(res => { try { cv.toBlob(res, 'image/png'); } catch (e) { res(null); } });
-    if (blob && blob.size <= 1024 * 1024) return { cv, bytes: blob.size };
-    cv.width = 0; cv.height = 0;
-  }
-  return null;
-}
 // 作った紹介画像を保存する（利用回数の集計は、この名前で数える）
 function exportIntroImage(cv, fname) {
   return savePngCanvas(cv, fname).then(ok => {
