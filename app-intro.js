@@ -214,9 +214,10 @@ function introBuildContent(ctx, data, st, iw, fs, headerInPanel) {
     title('マニューバ');
     data.parts.forEach(g => {
       const y0 = y;
-      text(g.names.join('・'), u * 1.8, u, '#fff');
-      ops.push({ t: 'text', s: g.label, x: 0, y: y0 + u, font: `bold ${u}px ${F}`, color: ACC });
-      y += Math.round(u * 0.12);
+      text(g.names.join('・'), u * 2.3, u, '#fff');
+      ops.push({ t: 'badge', s: g.label, x: 0, y: y0 - u * 0.05, sz: u * 1.55 });
+      if (y - y0 < u * 1.55) y = y0 + Math.round(u * 1.55);
+      y += Math.round(u * 0.22);
     });
   }
   if (st.show.miren && data.miren.length) {
@@ -229,11 +230,27 @@ function introBuildContent(ctx, data, st, iw, fs, headerInPanel) {
   }
   return { ops, h: y };
 }
+// 角を斜めに切り落とした四角の道筋(札やバッジ用)
+function introCutRect(ctx, x, y, w, h, c) {
+  ctx.beginPath();
+  ctx.moveTo(x + c, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h - c);
+  ctx.lineTo(x + w - c, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + c); ctx.closePath();
+}
 function introDrawOps(ctx, ops, ox, oy) {
   ctx.textBaseline = 'alphabetic';
   ops.forEach(o => {
     if (o.t === 'text') { ctx.font = o.font; ctx.fillStyle = o.color; ctx.fillText(o.s, ox + o.x, oy + o.y); return; }
     if (o.t === 'title') { o.block.draw(ctx, ox, oy + o.y); return; }
+    if (o.t === 'badge') {
+      introCutRect(ctx, ox + o.x, oy + o.y, o.sz, o.sz, o.sz * 0.25);
+      ctx.fillStyle = 'rgba(159,216,255,.16)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(159,216,255,.9)'; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      ctx.font = `bold ${o.sz * 0.62}px ${INTRO_TITLE_FONT}`; ctx.fillStyle = '#e8f6ff';
+      ctx.fillText(o.s, ox + o.x + o.sz / 2, oy + o.y + o.sz / 2 + o.sz * 0.03);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      return;
+    }
     if (o.t === 'rule') { ctx.strokeStyle = 'rgba(159,216,255,.45)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ox + o.x1, oy + o.y); ctx.lineTo(ox + o.x2, oy + o.y); ctx.stroke(); return; }
     if (o.t === 'chip') {
       introRoundRect(ctx, ox + o.x, oy + o.y, o.w, o.h, o.h / 2);
@@ -357,30 +374,64 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
         lines = introWrap(ctx, g.names.slice(0, n).join('・') + (n < total ? `…ほか${total - n}件` : ''), cw - pad * 2, `${fz}px ${F}`);
         if (lines.length <= 5) break;
       }
-      const h = pad * 2 + 40 + lines.length * lh;
+      const h = pad * 2 + 62 + lines.length * lh;
       const x = side === 'L' ? 36 : W - 36 - cw;
       cards.push({ lab, key, side, lines, x, y: Math.round(ty * H), w: cw, h });
     });
     const anchors = st.anchors || introDefaultAnchors();
+    const TAG = { head: 'HEAD', arm: 'ARM', body: 'BODY', leg: 'LEG' };
+    // 線(札の端から、立ち絵の指す場所まで。光らせて、先に輪を置く)
     ctx.save();
-    ctx.strokeStyle = 'rgba(159,216,255,.95)'; ctx.fillStyle = '#fff'; ctx.lineWidth = 3;
-    ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 6;
     cards.forEach(c => {
       const a = anchors[c.key] || introDefaultAnchors()[c.key];
-      const sx = c.side === 'L' ? c.x + c.w : c.x, sy = c.y + c.h / 2;
-      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(a.x * W, a.y * H); ctx.stroke();
-      ctx.beginPath(); ctx.arc(a.x * W, a.y * H, 9, 0, Math.PI * 2); ctx.fill();
+      const sx = c.side === 'L' ? c.x + c.w : c.x, sy = c.y + 28;
+      const ax = a.x * W, ay = a.y * H;
+      const ex = sx + (c.side === 'L' ? 34 : -34);
+      ctx.shadowColor = 'rgba(120,200,255,.9)'; ctx.shadowBlur = 12;
+      ctx.strokeStyle = 'rgba(190,230,255,.95)'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, sy); ctx.lineTo(ax, ay); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.arc(ax, ay, 16, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(190,230,255,.8)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.shadowColor = 'rgba(120,200,255,.9)'; ctx.shadowBlur = 10;
+      ctx.beginPath(); ctx.arc(ax, ay, 7, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
     });
     ctx.restore();
     cards.forEach(c => {
-      introRoundRect(ctx, c.x, c.y, c.w, c.h, 18);
-      ctx.fillStyle = 'rgba(10,10,20,.8)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(159,216,255,.7)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.save();
+      // 札の本体(角を斜めに切った形、上から下へ濃くなる)
+      introCutRect(ctx, c.x, c.y, c.w, c.h, 22);
+      const gr = ctx.createLinearGradient(0, c.y, 0, c.y + c.h);
+      gr.addColorStop(0, 'rgba(26,34,56,.9)'); gr.addColorStop(1, 'rgba(8,8,18,.88)');
+      ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 16;
+      ctx.fillStyle = gr; ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(159,216,255,.85)'; ctx.lineWidth = 2; ctx.stroke();
+      // 内側の細い線
+      introCutRect(ctx, c.x + 6, c.y + 6, c.w - 12, c.h - 12, 18);
+      ctx.strokeStyle = 'rgba(159,216,255,.2)'; ctx.lineWidth = 1; ctx.stroke();
+      // 見出し：バッジ(部位の漢字)と、英字の小さな表示
+      const bs = 44, bx = c.x + pad, by = c.y + pad - 2;
+      introCutRect(ctx, bx, by, bs, bs, 11);
+      ctx.fillStyle = 'rgba(159,216,255,.2)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(190,230,255,.95)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      ctx.font = `bold 30px ${INTRO_TITLE_FONT}`; ctx.fillStyle = '#fff';
+      ctx.shadowColor = 'rgba(120,200,255,.9)'; ctx.shadowBlur = 8;
+      ctx.fillText(c.lab, bx + bs / 2, by + bs / 2 + 1);
+      ctx.shadowBlur = 0; ctx.textAlign = 'left';
+      ctx.font = `bold 18px ${F}`; ctx.fillStyle = 'rgba(159,216,255,.85)';
+      introFillSpaced(ctx, TAG[c.key] || '', bx + bs + 14, by + bs / 2 + 1, 4);
+      // 見出しの下の線
+      const ly = by + bs + 10;
+      const lg = ctx.createLinearGradient(c.x + pad, 0, c.x + c.w - pad, 0);
+      lg.addColorStop(0, 'rgba(159,216,255,.9)'); lg.addColorStop(1, 'rgba(159,216,255,0)');
+      ctx.strokeStyle = lg; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(c.x + pad, ly); ctx.lineTo(c.x + c.w - pad, ly); ctx.stroke();
+      // マニューバ名
       ctx.textBaseline = 'alphabetic';
-      ctx.font = `bold 30px ${F}`; ctx.fillStyle = '#9fd8ff';
-      ctx.fillText(c.lab, c.x + pad, c.y + pad + 30);
       ctx.font = `${fz}px ${F}`; ctx.fillStyle = '#fff';
-      c.lines.forEach((l, i) => ctx.fillText(l, c.x + pad, c.y + pad + 40 + (i + 1) * lh - 6));
+      c.lines.forEach((l, i) => ctx.fillText(l, c.x + pad, ly + 8 + (i + 1) * lh - 6));
+      ctx.restore();
     });
   }
   // 下のパネル(行動値・強化値・スキル・未練。マニューバは札にあるので載せない)
