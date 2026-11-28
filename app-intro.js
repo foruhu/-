@@ -31,6 +31,8 @@ const introSamplesUsable = () => /^https?:$/.test(location.protocol);
 const INTRO_PREF_KEY = 'necro_intro_prefs';
 const INTRO_FILE_MAX = 30 * 1024 * 1024;
 const INTRO_FONT = 'sans-serif';
+// タイトル(シナリオ名・名前・クラス)用の、明朝体の書体。入っていない端末では、ふつうの明朝・セリフ体になる
+const INTRO_TITLE_FONT = '"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif CJK JP","Noto Serif JP","MS PMincho",serif';
 let introState = null;
 let introRenderQueued = false;
 
@@ -185,10 +187,9 @@ function introBuildContent(ctx, data, st, iw, fs, headerInPanel) {
     y += Math.round(size * 1.55);
   };
   if (headerInPanel) {
-    if ((st.scenario || '').trim()) text(`『${st.scenario.trim()}』`, 0, u * 0.95, ACC, { bold: true });
-    text(data.name, 0, u * 2.1, '#fff', { bold: true });
-    if (data.classes.length) text(data.classes.join(' / '), 0, u * 0.95, SUB);
-    y += gap * 0.4;
+    const tb = introTitleBlock(ctx, st, data, iw, 0.62);
+    ops.push({ t: 'title', y, block: tb });
+    y += tb.h + gap * 0.4;
   }
   if (st.show.stats) {
     y += gap;
@@ -232,6 +233,7 @@ function introDrawOps(ctx, ops, ox, oy) {
   ctx.textBaseline = 'alphabetic';
   ops.forEach(o => {
     if (o.t === 'text') { ctx.font = o.font; ctx.fillStyle = o.color; ctx.fillText(o.s, ox + o.x, oy + o.y); return; }
+    if (o.t === 'title') { o.block.draw(ctx, ox, oy + o.y); return; }
     if (o.t === 'rule') { ctx.strokeStyle = 'rgba(159,216,255,.45)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ox + o.x1, oy + o.y); ctx.lineTo(ox + o.x2, oy + o.y); ctx.stroke(); return; }
     if (o.t === 'chip') {
       introRoundRect(ctx, ox + o.x, oy + o.y, o.w, o.h, o.h / 2);
@@ -249,41 +251,91 @@ function introDrawOps(ctx, ops, ox, oy) {
   });
 }
 
-// シナリオ名(あれば、名前の上に小さな札で)・名前・クラスを、画像の上に直接書く(縦長と人体図の型)
-function introDrawHeader(ctx, W, st, data) {
-  const F = INTRO_FONT;
+// 字の間をあけて書く(ブラウザによっては letterSpacing が使えないので、1文字ずつ置く)
+function introSpacedWidth(ctx, str, sp) {
+  let w = 0;
+  for (const ch of str) w += ctx.measureText(ch).width + sp;
+  return Math.max(0, w - sp);
+}
+function introFillSpaced(ctx, str, x, y, sp) {
+  let cx = x;
+  for (const ch of str) { ctx.fillText(ch, cx, y); cx += ctx.measureText(ch).width + sp; }
+}
+// タイトルの塊：シナリオ名(飾り線つき)・名前(明朝体・光る・下線)・クラス(◆区切り)。k は大きさの倍率。高さ h と、描く関数 draw(ctx, x, y) を返す
+function introTitleBlock(ctx, st, data, maxW, k) {
+  const FT = INTRO_TITLE_FONT;
   const sc = (st.scenario || '').trim();
-  let top = 56, size = 92;
+  const scSize = Math.round(28 * k), scSp = 4 * k;
+  let scLabel = '', scW = 0;
   if (sc) {
-    let fz = 30;
-    ctx.font = `bold ${fz}px ${F}`;
-    let label = `『${sc}』`;
-    const maxW = W - 112 - 44;
-    if (ctx.measureText(label).width > maxW) {
-      let t = sc;
-      while (t.length > 1 && ctx.measureText(`『${t}…』`).width > maxW) t = t.slice(0, -1);
-      label = `『${t}…』`;
+    ctx.font = `bold ${scSize}px ${FT}`;
+    scLabel = sc;
+    const limit = maxW * 0.8;
+    if (introSpacedWidth(ctx, `『${scLabel}』`, scSp) > limit) {
+      while (scLabel.length > 1 && introSpacedWidth(ctx, `『${scLabel}…』`, scSp) > limit) scLabel = scLabel.slice(0, -1);
+      scLabel += '…';
     }
-    const w = Math.ceil(ctx.measureText(label).width) + 44;
-    introRoundRect(ctx, 56, 32, w, 48, 24);
-    ctx.fillStyle = 'rgba(10,10,20,.72)'; ctx.fill();
-    ctx.strokeStyle = 'rgba(159,216,255,.85)'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, 56 + 22, 32 + 25);
-    ctx.textBaseline = 'alphabetic';
-    top = 98; size = 80;
+    scLabel = `『${scLabel}』`;
+    scW = introSpacedWidth(ctx, scLabel, scSp);
   }
-  ctx.font = `bold ${size}px ${F}`;
-  while (size > 44 && ctx.measureText(data.name).width > W - 112) { size -= 4; ctx.font = `bold ${size}px ${F}`; }
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 14;
-  ctx.fillStyle = '#fff';
-  ctx.fillText(data.name, 56, top + size);
-  if (data.classes.length) {
-    ctx.font = `bold 34px ${F}`; ctx.fillStyle = '#e8ecff';
-    ctx.fillText(data.classes.join(' / '), 58, top + size + 50);
-  }
-  ctx.restore();
+  let nSize = Math.round(96 * k), nSp = 6 * k;
+  ctx.font = `bold ${nSize}px ${FT}`;
+  while (nSize > 40 * k && introSpacedWidth(ctx, data.name, nSp) > maxW) { nSize -= 4; nSp = Math.max(0, nSp - 0.5); ctx.font = `bold ${nSize}px ${FT}`; }
+  const cSize = Math.round(30 * k), cSp = 3 * k;
+  const cLabel = data.classes.join(' ◆ ');
+  const hSc = sc ? Math.round(scSize * 1.5) + Math.round(10 * k) : 0;
+  const nameTop = hSc;
+  const ulY = nameTop + Math.round(nSize * 1.12);
+  const cTop = ulY + Math.round(14 * k);
+  const h = cLabel ? cTop + Math.round(cSize * 1.5) : ulY + Math.round(10 * k);
+  return {
+    h,
+    draw(ctx, x, y) {
+      ctx.save();
+      ctx.textBaseline = 'alphabetic';
+      if (sc) {
+        ctx.font = `bold ${scSize}px ${FT}`;
+        ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 8;
+        ctx.fillStyle = '#9fd8ff';
+        introFillSpaced(ctx, scLabel, x, y + scSize, scSp);
+        ctx.shadowBlur = 0;
+        const lx = x + scW + 16 * k, ly = y + scSize * 0.62;
+        if (lx < x + maxW) {
+          const g = ctx.createLinearGradient(lx, 0, x + maxW, 0);
+          g.addColorStop(0, 'rgba(159,216,255,.9)'); g.addColorStop(1, 'rgba(159,216,255,0)');
+          ctx.strokeStyle = g; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(x + maxW, ly); ctx.stroke();
+        }
+      }
+      // 名前：青い光とかげをつけて、明朝体で大きく
+      ctx.font = `bold ${nSize}px ${FT}`;
+      ctx.shadowColor = 'rgba(110,170,255,.95)'; ctx.shadowBlur = 26 * k;
+      ctx.fillStyle = '#fff';
+      introFillSpaced(ctx, data.name, x, y + nameTop + nSize, nSp);
+      ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 12 * k;
+      introFillSpaced(ctx, data.name, x, y + nameTop + nSize, nSp);
+      ctx.shadowBlur = 0;
+      // 名前の下の線と、始まりのひし形
+      const uy = y + ulY;
+      const g2 = ctx.createLinearGradient(x, 0, x + maxW, 0);
+      g2.addColorStop(0, 'rgba(255,255,255,.95)'); g2.addColorStop(0.55, 'rgba(159,216,255,.7)'); g2.addColorStop(1, 'rgba(159,216,255,0)');
+      ctx.strokeStyle = g2; ctx.lineWidth = Math.max(2, 3 * k);
+      ctx.beginPath(); ctx.moveTo(x + 18 * k, uy); ctx.lineTo(x + maxW, uy); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.beginPath();
+      const d = 9 * k; ctx.moveTo(x + d, uy - d); ctx.lineTo(x + 2 * d, uy); ctx.lineTo(x + d, uy + d); ctx.lineTo(x, uy); ctx.closePath(); ctx.fill();
+      if (cLabel) {
+        ctx.font = `bold ${cSize}px ${FT}`;
+        ctx.shadowColor = 'rgba(0,0,0,.95)'; ctx.shadowBlur = 12;
+        ctx.fillStyle = '#e8ecff';
+        introFillSpaced(ctx, cLabel, x + 2, y + cTop + cSize, cSp);
+        introFillSpaced(ctx, cLabel, x + 2, y + cTop + cSize, cSp);
+      }
+      ctx.restore();
+    }
+  };
+}
+// 縦長と人体図：タイトルを、画像の上に直接書く
+function introDrawHeader(ctx, W, st, data) {
+  introTitleBlock(ctx, st, data, W - 112, 1).draw(ctx, 56, 34);
 }
 
 // 人体図の型：立ち絵のまわりに、頭・腕・胴・脚の札(マニューバ名)を置き、線で立ち絵につなぐ。下に、行動値・スキル・未練を載せる
@@ -294,7 +346,7 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
   // 札
   if (st.show.parts) {
     const cw = 300, pad = 18, fz = 27, lh = Math.round(fz * 1.4);
-    const specs = [['頭', 'head', 'L', 0.16], ['腕', 'arm', 'R', 0.29], ['胴', 'body', 'L', 0.43], ['脚', 'leg', 'R', 0.57]];
+    const specs = [['頭', 'head', 'L', 0.17], ['腕', 'arm', 'R', 0.29], ['胴', 'body', 'L', 0.43], ['脚', 'leg', 'R', 0.57]];
     const cards = [];
     specs.forEach(([lab, key, side, ty]) => {
       const g = data.parts.find(p => p.label === lab);
