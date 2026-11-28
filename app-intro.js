@@ -590,7 +590,11 @@ async function introAddFace(key, label, src) {
       const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
       set('intro-fz', Math.round(d.z * 100)); set('intro-fx', Math.round(d.x * 100)); set('intro-fy', Math.round(d.y * 100));
     }
-    introState.faces.push({ key, label, canvas: cvf });
+    const tc = document.createElement('canvas'), tk = Math.min(1, 108 / Math.max(cvf.width, cvf.height));
+    tc.width = Math.max(1, Math.round(cvf.width * tk)); tc.height = Math.max(1, Math.round(cvf.height * tk));
+    tc.getContext('2d').drawImage(cvf, 0, 0, tc.width, tc.height);
+    let thumb = ''; try { thumb = tc.toDataURL('image/png'); } catch (e2) { thumb = ''; }
+    introState.faces.push({ key, label, canvas: cvf, thumb });
     introState.fileError = '';
   } catch (e) {
     if (!introState) return;
@@ -740,6 +744,7 @@ function openIntroImage() {
       </details>
       <div style="${h}">表情差分（顔だけ切り出して、小さく並べます。最大${INTRO_FACE_MAX}枚）</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${thf}
+        <span id="intro-f-files" style="display:contents;"></span>
         <button type="button" class="sec" id="intro-f-file">ファイルを選ぶ</button>
         <button type="button" class="sec" id="intro-f-none">全部外す</button>
         <input type="file" id="intro-f-input" accept="image/*" multiple style="display:none;">
@@ -775,6 +780,17 @@ function introSyncControls() {
   ov.querySelector('#intro-ps-v').textContent = Math.round(introState.ps * 100) + '%';
   ov.querySelectorAll('.intro-th').forEach(b => { b.style.borderColor = (introState.pKey === b.dataset.key) ? '#fff' : '#555'; });
   ov.querySelector('#intro-anchor-box').style.display = (introState.layout === 'b' && introState.show.parts) ? '' : 'none';
+  const fbox = ov.querySelector('#intro-f-files');
+  if (fbox) {
+    fbox.innerHTML = '';
+    introState.faces.filter(f => f.key[1] === 'f').forEach(f => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'intro-fc'; b.dataset.key = f.key; b.title = f.label + '（タップで外す）';
+      b.style.cssText = `width:54px;height:54px;border-radius:8px;border:2px solid #fff;padding:0;background:#000 center top/contain no-repeat url('${f.thumb}');cursor:pointer;`;
+      b.onclick = () => introRemoveFace(f.key);
+      fbox.appendChild(b);
+    });
+  }
   ov.querySelectorAll('.intro-fc').forEach(b => { b.style.borderColor = introState.faces.some(f => f.key === b.dataset.key) ? '#fff' : '#555'; });
   ov.querySelector('#intro-fz-v').textContent = Math.round(introState.fz * 100) + '%';
   ov.querySelector('#intro-fpos').style.opacity = introState.faces.length ? '1' : '.45';
