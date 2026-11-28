@@ -185,6 +185,7 @@ function introBuildContent(ctx, data, st, iw, fs, headerInPanel) {
     y += Math.round(size * 1.55);
   };
   if (headerInPanel) {
+    if ((st.scenario || '').trim()) text(`『${st.scenario.trim()}』`, 0, u * 0.95, ACC, { bold: true });
     text(data.name, 0, u * 2.1, '#fff', { bold: true });
     if (data.classes.length) text(data.classes.join(' / '), 0, u * 0.95, SUB);
     y += gap * 0.4;
@@ -248,22 +249,52 @@ function introDrawOps(ctx, ops, ox, oy) {
   });
 }
 
-// 人体図の型：立ち絵のまわりに、頭・腕・胴・脚の札(マニューバ名)を置き、線で立ち絵につなぐ。下に、行動値・スキル・未練を載せる
-function introDrawBodyLayout(ctx, st, data, W, H) {
+// シナリオ名(あれば、名前の上に小さな札で)・名前・クラスを、画像の上に直接書く(縦長と人体図の型)
+function introDrawHeader(ctx, W, st, data) {
   const F = INTRO_FONT;
-  // 名前とクラス(画像の上に直接書く)
-  let size = 92;
+  const sc = (st.scenario || '').trim();
+  let top = 56, size = 92;
+  if (sc) {
+    let fz = 30;
+    ctx.font = `bold ${fz}px ${F}`;
+    let label = `『${sc}』`;
+    const maxW = W - 112 - 44;
+    if (ctx.measureText(label).width > maxW) {
+      let t = sc;
+      while (t.length > 1 && ctx.measureText(`『${t}…』`).width > maxW) t = t.slice(0, -1);
+      label = `『${t}…』`;
+    }
+    const w = Math.ceil(ctx.measureText(label).width) + 44;
+    introRoundRect(ctx, 56, 32, w, 48, 24);
+    ctx.fillStyle = 'rgba(10,10,20,.72)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(159,216,255,.85)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, 56 + 22, 32 + 25);
+    ctx.textBaseline = 'alphabetic';
+    top = 98; size = 80;
+  }
   ctx.font = `bold ${size}px ${F}`;
   while (size > 44 && ctx.measureText(data.name).width > W - 112) { size -= 4; ctx.font = `bold ${size}px ${F}`; }
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 14;
-  ctx.fillStyle = '#fff'; ctx.fillText(data.name, 56, 56 + size);
-  if (data.classes.length) { ctx.font = `bold 34px ${F}`; ctx.fillStyle = '#e8ecff'; ctx.fillText(data.classes.join(' / '), 58, 56 + size + 54); }
+  ctx.fillStyle = '#fff';
+  ctx.fillText(data.name, 56, top + size);
+  if (data.classes.length) {
+    ctx.font = `bold 34px ${F}`; ctx.fillStyle = '#e8ecff';
+    ctx.fillText(data.classes.join(' / '), 58, top + size + 50);
+  }
   ctx.restore();
+}
+
+// 人体図の型：立ち絵のまわりに、頭・腕・胴・脚の札(マニューバ名)を置き、線で立ち絵につなぐ。下に、行動値・スキル・未練を載せる
+function introDrawBodyLayout(ctx, st, data, W, H) {
+  const F = INTRO_FONT;
+  // シナリオ名・名前・クラス(画像の上に直接書く)
+  introDrawHeader(ctx, W, st, data);
   // 札
   if (st.show.parts) {
     const cw = 300, pad = 18, fz = 27, lh = Math.round(fz * 1.4);
-    const specs = [['頭', 'head', 'L', 0.15], ['腕', 'arm', 'R', 0.29], ['胴', 'body', 'L', 0.43], ['脚', 'leg', 'R', 0.57]];
+    const specs = [['頭', 'head', 'L', 0.16], ['腕', 'arm', 'R', 0.29], ['胴', 'body', 'L', 0.43], ['脚', 'leg', 'R', 0.57]];
     const cards = [];
     specs.forEach(([lab, key, side, ty]) => {
       const g = data.parts.find(p => p.label === lab);
@@ -342,20 +373,7 @@ function introDraw(cv, st, data) {
   if (vertical) { pw = W - 80; px = 40; maxH = 740; } else { pw = 740; px = W - 40 - pw; maxH = H - 80; }
   const iw = pw - PAD * 2;
   // 名前と、ポジション・クラス(縦長は、画像の上に直接書く)
-  if (vertical) {
-    let size = 92;
-    ctx.font = `bold ${size}px ${INTRO_FONT}`;
-    while (size > 44 && ctx.measureText(data.name).width > W - 112) { size -= 4; ctx.font = `bold ${size}px ${INTRO_FONT}`; }
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 14;
-    ctx.fillStyle = '#fff';
-    ctx.fillText(data.name, 56, 56 + size);
-    if (data.classes.length) {
-      ctx.font = `bold 34px ${INTRO_FONT}`; ctx.fillStyle = '#e8ecff';
-      ctx.fillText(data.classes.join(' / '), 58, 56 + size + 54);
-    }
-    ctx.restore();
-  }
+  if (vertical) introDrawHeader(ctx, W, st, data);
   // 中身の大きさを、入りきるまで縮めて決める
   let fs = 1, built = null;
   for (; fs >= 0.549; fs -= 0.05) {
@@ -414,7 +432,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors() };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '' };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -434,6 +452,8 @@ function openIntroImage() {
     <div style="padding:0 12px 14px;">
       <div style="${h}">型</div>
       ${Object.keys(INTRO_LAYOUTS).map(k => `<label style="${lab}"><input type="radio" name="intro-layout" value="${k}" ${k === introState.layout ? 'checked' : ''}> ${INTRO_LAYOUTS[k].label}</label>`).join('')}
+      <div style="${h}">シナリオ名（空なら載せません）</div>
+      <input type="text" id="intro-scenario" maxlength="40" placeholder="例：深潮のハロウポート" style="width:100%;box-sizing:border-box;">
       <div style="${h}">背景</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">${sw}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
@@ -505,6 +525,7 @@ function introWire(ov, saved) {
   const q = s => ov.querySelector(s);
   ov.addEventListener('click', e => { if (e.target === ov) introCloseDialog(); });
   q('#intro-cancel').onclick = introCloseDialog;
+  q('#intro-scenario').addEventListener('input', e => { introState.scenario = e.target.value.slice(0, 40); introRenderSoon(); });
   ov.querySelectorAll('input[name="intro-layout"]').forEach(r => r.addEventListener('change', () => { introState.layout = r.value; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   ov.querySelectorAll('.intro-sw').forEach(b => b.addEventListener('click', () => { introState.bg = b.dataset.bg; introState.bgImg = null; introState.fileError = ''; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   q('#intro-bg-file').onclick = () => q('#intro-bg-input').click();
