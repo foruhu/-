@@ -554,7 +554,7 @@ function introDrawFaces(ctx, W, H, st, limit) {
     x = Math.max(0, Math.min(W - sz, x)); y = Math.max(0, Math.min(H - sz, y));
     st.faceRects.push({ key: f.key, x, y, sz });
     introDrawFaceTile(ctx, f.canvas, x, y, sz, f.crop || { z: 1.6, x: 0.5, y: 0.2 });
-    if (st.hilite && f.key === st.sel && fl.length > 0) {   // プレビューだけに出す「触っている札」の目印(保存する画像には出さない)
+    if (st.hilite && introActiveKeys(false).includes(f.key)) {   // プレビューだけに出す「触っている札」の目印(保存する画像には出さない)
       ctx.save();
       ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 6; ctx.shadowColor = 'rgba(255,213,74,.9)'; ctx.shadowBlur = 16;
       ctx.strokeRect(x - 5, y - 5, sz + 10, sz + 10);
@@ -617,6 +617,7 @@ async function introAddFace(key, label, src) {
     let thumb = ''; try { thumb = tc.toDataURL('image/png'); } catch (e2) { thumb = ''; }
     introState.faces.push({ key, label, canvas: cvf, thumb, crop: introFaceCrop(cvf.width, cvf.height) });
     introState.sel = key;
+    if (introMultiOn()) { introState.group = (introState.group || []).concat([key]); } else introState.group = [key];
     introState.fileError = '';
   } catch (e) {
     if (!introState) return;
@@ -624,11 +625,30 @@ async function introAddFace(key, label, src) {
   }
   introSyncControls(); introRender();
 }
-function introSelectFace(key) {
+// いま動かす対象の札。all が true なら全部。「いくつか選ぶ」で選んだ札があれば、その札たち。なければ、触っている1枚
+function introActiveKeys(all) {
+  if (!introState) return [];
+  const has = k => introState.faces.some(f => f.key === k);
+  if (all) return introState.faces.map(f => f.key);
+  const g = (introState.group || []).filter(has);
+  if (g.length && g.includes(introState.sel)) return g;
+  return introState.sel && has(introState.sel) ? [introState.sel] : [];
+}
+const introMultiOn = () => { const c = document.getElementById('intro-fmulti'); return !!(c && c.checked); };
+// 札をタップ(またはプレビューで触った)ときの選び方。「いくつか選ぶ」がオンなら、選んだ札に足す／外す。オフなら、その1枚だけ
+function introTouchFace(key, fromPreview) {
   if (!introState) return;
-  introState.sel = key;
+  if (introMultiOn()) {
+    const g = introState.group || (introState.group = []);
+    const i = g.indexOf(key);
+    if (i >= 0 && !fromPreview) { g.splice(i, 1); introState.sel = g.length ? g[g.length - 1] : key; if (!g.length) g.push(key); }
+    else { if (i < 0) g.push(key); introState.sel = key; }
+  } else {
+    introState.group = [key]; introState.sel = key;
+  }
   introSyncControls(); introRenderSoon();
 }
+function introSelectFace(key) { introTouchFace(key, false); }
 // 選んでいる札の位置を、スライダーに映す
 function introSyncFaceSliders() {
   const ov = document.getElementById('intro-overlay');
@@ -656,16 +676,17 @@ function introSetFacePos(key, x, y) {
   const r = rs.find(q => q.key === key);
   if (!r) return;
   const chk = document.getElementById('intro-fpall');
-  const together = !!(chk && chk.checked);
+  let keys = introActiveKeys(!!(chk && chk.checked));
+  if (!keys.includes(key)) keys = [key];
+  const together = keys.length > 1;
   let nx = Math.max(0, Math.min(L.w - r.sz, x)), ny = Math.max(0, Math.min(L.h - r.sz, y));
   if (together) {
-    // 全部いっしょに動かすときは、いちばん端の札が画像の外に出ない範囲で動かす(札どうしの並びを崩さない)
+    // いっしょに動かすときは、いちばん端の札が画像の外に出ない範囲で動かす(札どうしの並びを崩さない)
     let dx = nx - r.x, dy = ny - r.y;
-    const lo = (v, k) => Math.max(v, k);
     let minDx = -Infinity, maxDx = Infinity, minDy = -Infinity, maxDy = Infinity;
-    rs.forEach(o => { minDx = lo(minDx, -o.x); maxDx = Math.min(maxDx, L.w - o.sz - o.x); minDy = lo(minDy, -o.y); maxDy = Math.min(maxDy, L.h - o.sz - o.y); });
+    rs.filter(o => keys.includes(o.key)).forEach(o => { minDx = Math.max(minDx, -o.x); maxDx = Math.min(maxDx, L.w - o.sz - o.x); minDy = Math.max(minDy, -o.y); maxDy = Math.min(maxDy, L.h - o.sz - o.y); });
     dx = Math.max(minDx, Math.min(maxDx, dx)); dy = Math.max(minDy, Math.min(maxDy, dy));
-    rs.forEach(o => { const f = introState.faces.find(q => q.key === o.key); if (f) f.pos = { x: (o.x + dx) / L.w, y: (o.y + dy) / L.h }; });
+    rs.filter(o => keys.includes(o.key)).forEach(o => { const f = introState.faces.find(q => q.key === o.key); if (f) f.pos = { x: (o.x + dx) / L.w, y: (o.y + dy) / L.h }; });
     return;
   }
   const f0 = introState.faces.find(q => q.key === key);
@@ -685,7 +706,8 @@ function introRemoveFace(key) {
   if (i < 0) return;
   introState.faces[i].canvas.width = 0; introState.faces[i].canvas.height = 0;
   introState.faces.splice(i, 1);
-  if (introState.sel === key) introState.sel = null;
+  introState.group = (introState.group || []).filter(k => k !== key);
+  if (introState.sel === key) introState.sel = introState.group.length ? introState.group[introState.group.length - 1] : null;
   introState.fileError = '';
   introSyncControls(); introRender();
 }
@@ -769,7 +791,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, hilite: true, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -829,6 +851,11 @@ function openIntroImage() {
         <input type="file" id="intro-f-input" accept="image/*" multiple style="display:none;">
       </div>
       ${smpf ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">見本の立ち絵</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${smpf}</div>` : ''}
+      <div style="margin-top:8px;font-size:.82rem;">
+        <label style="display:block;margin:3px 0;"><input type="checkbox" id="intro-fmulti"> いくつか選んで、まとめて動かす（オンにして、動かしたい札を何枚かタップ）</label>
+        <button type="button" class="sec" id="intro-f-selall" style="margin-right:6px;">全部選ぶ</button>
+        <button type="button" class="sec" id="intro-f-selone">1枚だけにもどす</button>
+      </div>
       <div id="intro-fpos" style="margin-top:8px;font-size:.82rem;">
         <div>差分の札の大きさ <input type="range" id="intro-fs" min="50" max="200" step="5" value="100" style="vertical-align:middle;width:45%;"> <span id="intro-fs-v">100%</span></div>
         <div style="font-size:.74rem;color:#aaa;margin:4px 0;">下の画像をタップして札を選ぶと(黄色い枠)、プレビューでドラッグするか、下のスライダーで動かせます。</div>
@@ -885,7 +912,7 @@ function introSyncControls() {
       fbox.appendChild(b);
     });
   }
-  ov.querySelectorAll('.intro-fc').forEach(b => { b.style.borderColor = introState.sel === b.dataset.key ? '#ffd54a' : (introState.faces.some(f => f.key === b.dataset.key) ? '#fff' : '#555'); });
+  ov.querySelectorAll('.intro-fc').forEach(b => { b.style.borderColor = introActiveKeys(false).includes(b.dataset.key) ? '#ffd54a' : (introState.faces.some(f => f.key === b.dataset.key) ? '#fff' : '#555'); });
   introSyncFaceSliders();
   ov.querySelector('#intro-fs-v').textContent = Math.round(introState.fscale * 100) + '%';
   const sf = introState.faces.find(q => q.key === introState.sel);
@@ -976,7 +1003,9 @@ function introWire(ov, saved) {
   const applyCrop = (key, fn) => {
     const c = selCrop();
     if (!c) return;
-    const targets = allMode() ? introState.faces.map(f => f.crop) : [c];
+    const ks = introActiveKeys(allMode());
+    const targets = ks.map(k => (introState.faces.find(f => f.key === k) || {}).crop).filter(Boolean);
+    if (!targets.includes(c)) targets.push(c);
     fn(c, targets);
     introRenderSoon();
   };
@@ -996,6 +1025,17 @@ function introWire(ov, saved) {
   q('#intro-f-same').onclick = () => { const c = selCrop(); if (c) { introState.faces.forEach(f => { f.crop = Object.assign({}, c); }); introRenderSoon(); } };
   q('#intro-fpx').addEventListener('input', e => introMoveSelFace('x', Number(e.target.value)));
   q('#intro-fpy').addEventListener('input', e => introMoveSelFace('y', Number(e.target.value)));
+  q('#intro-fmulti').addEventListener('change', () => {
+    if (!introMultiOn() && introState.sel) introState.group = [introState.sel];
+    introSyncControls(); introRenderSoon();
+  });
+  q('#intro-f-selall').onclick = () => {
+    q('#intro-fmulti').checked = true;
+    introState.group = introState.faces.map(f => f.key);
+    if (!introState.sel && introState.group.length) introState.sel = introState.group[0];
+    introSyncControls(); introRenderSoon();
+  };
+  q('#intro-f-selone').onclick = () => { if (introState.sel) introState.group = [introState.sel]; introSyncControls(); introRenderSoon(); };
   q('#intro-f-del').onclick = () => { if (introState.sel) introRemoveFace(introState.sel); };
   q('#intro-big').onclick = () => {
     const cv = q('#intro-canvas'), big = cv.dataset.big !== '1';
@@ -1017,7 +1057,7 @@ function introWire(ov, saved) {
       const [x, y] = pt(e), r = hit(x, y);
       if (!r) return;
       drag = { key: r.key, dx: x - r.x, dy: y - r.y };
-      if (introState.sel !== r.key) { introState.sel = r.key; introSyncControls(); }
+      introTouchFace(r.key, true);
       try { cv.setPointerCapture(e.pointerId); } catch (er) { /* なくても動く */ }
       e.preventDefault();
     });
