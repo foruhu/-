@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-title" content="ドール設計図館">
 <meta name="application-name" content="ドール設計図館">
 <meta name="theme-color" content="#1c2a63">
-<link rel="stylesheet" href="style.css?v=309">
+<link rel="stylesheet" href="style.css?v=310">
 </head>
 <body>
 
@@ -414,6 +414,11 @@
       <span class="icon">🌟</span><span>紹介画像<br>（立ち絵＋ステータス）</span>
     </button>
   </div>
+  <div class="action-btn-row">
+    <button type="button" class="action-btn c-teal" onclick="openCcfIconMaker()">
+      <span class="icon">🎲</span><span>ココフォリア用<br>アイコン調整</span>
+    </button>
+  </div>
 
   <div class="action-btn-row">
     <button type="button" class="action-btn c-green" onclick="saveData()">
@@ -684,6 +689,7 @@
       <li>記憶のカケラの詳細は、長くなっても4行ぶんで止まり、中でスクロールできます(右下の角を引くと広げられます)。また、▾ボタンで1件ずつ、または「詳細をすべて折りたたむ」でまとめて折りたためます(折りたたんでいる間は、詳細の書き出しが1行だけ薄く出ます。押すと開きます。折りたたみの状態は保存されません。印刷では、すべて開いた状態で出ます)。</li>
       <li>「🖼 画像で保存」で、キャラクターシートを1枚の画像(PNG)として保存できます(共有やココフォリアの立ち絵置き場などに)。保存前に、配色(暗い背景/白い背景)と内容(すべて/戦闘用)を選べます。iPhoneでは画像が開くので、長押しで保存します。</li>
       <li>「🌟 紹介画像」で、背景と立ち絵を選んで、名前・クラス・行動値と強化値・スキル・マニューバ(頭腕胴脚のパーツ名)・未練を重ねた、見せるための1枚の画像(PNG)を作れます(Xへの投稿や、卓の参加者に見せる用)。シナリオ名を入れると、名前の上(横長は名前の上の行)に『…』の形で載ります(空欄なら載りません。40字まで)。型は、縦長(1080×1350)・横長(1600×900)・人体図(1080×1620。頭・腕・胴・脚のマニューバを、立ち絵から線で結んだ札で並べます。線の先は、立ち絵に合わせて動かせます)から選べます。背景は、見本の色や、自分の画像(暗さを調整できます)から選べます。立ち絵は、保存してある画像、見本の立ち絵(5つ)、「ファイルを選ぶ」で選んだ元の画像から選びます(保存してある画像は小さめなので、くっきり出したいときは元の画像を選んでください。選んだ画像は、この画面だけで使い、保存はされません)。大きさ・左右・上下・左右反転で位置を整えられ、載せる項目は選べます。項目が多くて入りきらないときは、文字を小さくして入れ、それでも入りきらないときは知らせます。</li>
+      <li>「🎲 ココフォリア用アイコン調整」で、立ち絵からコマのアイコン(正方形)を切り出して、画像にして書き出せます。保存してある画像・見本の立ち絵・「ファイルを選ぶ」で選んだ画像(最大8枚)を選び、大きさ・左右・上下を合わせます。差分の画像を何枚か選ぶと、同じ位置・大きさでまとめて切り出し、2枚以上はZIPにまとめて保存します。大きさは24の倍数(240〜720)から選べ、1枚1MBを超えるときは24ずつ小さくして収めます。背景は透過のまま、または色を付けられます。書き出した画像はこのアプリには保存されないので、ココフォリア側でアップロードしてください。</li>
       <li>「📚 卓まとめ画像」で、保存済みのキャラクターを2〜8人選んで、1枚の画像(PNG)に並べて保存できます。配色(暗い／白)と内容(戦闘用／すべて)も選べます。今編集している内容は、そのまま残ります。</li>
     </ul>
 
@@ -786,17 +792,18 @@
   </div>
 </div>
 
-<script src="data.js?v=309"></script>
-<script src="app-core.js?v=309"></script>
-<script src="app-parts.js?v=309"></script>
-<script src="app-skills.js?v=309"></script>
-<script src="app-save.js?v=309"></script>
-<script src="app-dict.js?v=309"></script>
-<script src="app-image.js?v=309"></script>
-<script src="app-intro.js?v=309"></script>
-<script src="app-look.js?v=309"></script>
-<script src="app-sheetprint.js?v=309"></script>
-<script src="app-share.js?v=309"></script>
-<script src="app-main.js?v=309"></script>
+<script src="data.js?v=310"></script>
+<script src="app-core.js?v=310"></script>
+<script src="app-parts.js?v=310"></script>
+<script src="app-skills.js?v=310"></script>
+<script src="app-save.js?v=310"></script>
+<script src="app-dict.js?v=310"></script>
+<script src="app-image.js?v=310"></script>
+<script src="app-intro.js?v=310"></script>
+<script src="app-ccficon.js?v=310"></script>
+<script src="app-look.js?v=310"></script>
+<script src="app-sheetprint.js?v=310"></script>
+<script src="app-share.js?v=310"></script>
+<script src="app-main.js?v=310"></script>
 </body>
 </html>
