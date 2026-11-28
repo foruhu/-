@@ -240,7 +240,7 @@ function cciCloseDialog() {
 function openCcfIconMaker() {
   if (document.getElementById('cci-overlay')) return;
   const p = cciLoadPrefs();
-  cciState = { items: [], cur: 0, zoom: 1.6, cx: 0.5, cy: 0.1, size: p.size, bgMode: p.bgMode, bgColor: p.bgColor, busy: false };
+  cciState = { items: [], cur: 0, zoom: 1.6, cx: 0.5, cy: 0.2, size: p.size, bgMode: p.bgMode, bgColor: p.bgColor, busy: false };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const samples = (typeof introSamplesUsable === 'function' && introSamplesUsable() && typeof INTRO_SAMPLES !== 'undefined') ? INTRO_SAMPLES : [];
   const ov = document.createElement('div');
@@ -271,7 +271,7 @@ function openCcfIconMaker() {
       <div style="font-size:.82rem;">
         <div>大きさ <input type="range" id="cci-zoom" min="100" max="600" step="5" value="160" style="vertical-align:middle;width:60%;"> <span id="cci-zoom-v">160%</span></div>
         <div>左右 <input type="range" id="cci-cx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
-        <div>上下 <input type="range" id="cci-cy" min="0" max="100" step="1" value="10" style="vertical-align:middle;width:60%;"></div>
+        <div>上下 <input type="range" id="cci-cy" min="0" max="100" step="1" value="20" style="vertical-align:middle;width:60%;"></div>
         <button type="button" class="sec" id="cci-reset" style="margin-top:6px;">顔の位置にもどす</button>
       </div>
       <div style="${h}">大きさ（24の倍数。1枚1MB以内に収めます）</div>
@@ -335,8 +335,8 @@ function cciWire(ov, saved, samples) {
   q('#cci-cx').addEventListener('input', e => { cciState.cx = Number(e.target.value) / 100; cciRenderSoon(); });
   q('#cci-cy').addEventListener('input', e => { cciState.cy = Number(e.target.value) / 100; cciRenderSoon(); });
   q('#cci-reset').onclick = () => {
-    cciState.zoom = 1.6; cciState.cx = 0.5; cciState.cy = 0.1;
-    q('#cci-zoom').value = 160; q('#cci-cx').value = 50; q("#cci-cy").value = 10;
+    cciState.zoom = 1.6; cciState.cx = 0.5; cciState.cy = 0.2;
+    q('#cci-zoom').value = 160; q('#cci-cx').value = 50; q("#cci-cy").value = 20;
     cciSyncControls(); cciRenderSoon();
   };
   q('#cci-size').addEventListener('change', e => { const n = Number(e.target.value); if (CCI_SIZES.includes(n)) { cciState.size = n; cciSavePrefs(); cciRenderSoon(); } });

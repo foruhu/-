@@ -35,6 +35,7 @@ const INTRO_FONT = 'sans-serif';
 // タイトル(シナリオ名・名前・クラス)用の、明朝体の書体。入っていない端末では、ふつうの明朝・セリフ体になる
 const INTRO_TITLE_FONT = '"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif CJK JP","Noto Serif JP","MS PMincho",serif';
 let introState = null;
+let introFaceSeq = 0;
 let introRenderQueued = false;
 
 // ---------- 設定の記憶（開いたとき前回の選び方になる。立ち絵の位置は残さない） ----------
@@ -492,6 +493,77 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
   return { overflow };
 }
 
+// ---------- 表情差分(顔だけ切り出して、小さな札にして並べる) ----------
+const INTRO_FACE_MAX = 4;
+const INTRO_FACE_WORK = 1000;
+// 読み込んだ大きな画像を、長い辺が INTRO_FACE_WORK 以下の canvas にして持つ(メモリ対策)
+function introShrink(img) {
+  const iw = img.naturalWidth, ih = img.naturalHeight, k = Math.min(1, INTRO_FACE_WORK / Math.max(iw, ih));
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(iw * k)); cv.height = Math.max(1, Math.round(ih * k));
+  const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, cv.width, cv.height);
+  return cv;
+}
+function introDrawFaceTile(ctx, src, x, y, sz, st) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(16,10,10,.92)'; ctx.fillRect(x, y, sz, sz);
+  ctx.beginPath(); ctx.rect(x, y, sz, sz); ctx.clip();
+  const w = src.width, h = src.height, side = Math.min(w, h) / st.fz;
+  const sx = st.fx * w - side / 2, sy = st.fy * h - side / 2;
+  const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(w, sx + side), y1 = Math.min(h, sy + side);
+  if (x1 > x0 && y1 > y0) {
+    const k = sz / side;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, x0, y0, x1 - x0, y1 - y0, x + (x0 - sx) * k, y + (y0 - sy) * k, (x1 - x0) * k, (y1 - y0) * k);
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.strokeStyle = '#8b1a1a'; ctx.lineWidth = 3; ctx.strokeRect(x, y, sz, sz);
+  ctx.setLineDash([6, 5]); ctx.strokeStyle = 'rgba(201,184,160,.6)'; ctx.lineWidth = 1.5; ctx.strokeRect(x + 5, y + 5, sz - 10, sz - 10);
+  ctx.restore();
+}
+function introDrawFaces(ctx, W, H, st) {
+  const fl = (st.faces || []).slice(0, INTRO_FACE_MAX);
+  if (!fl.length) return;
+  const gap = 12;
+  let sz = 130, pos;
+  if (st.layout === 'b') {
+    const total = fl.length * sz + (fl.length - 1) * gap;
+    pos = i => [Math.round((W - total) / 2) + i * (sz + gap), 1292];
+  } else if (st.layout === 'h') {
+    pos = i => [670, 60 + i * (sz + gap)];
+  } else {
+    sz = 120;
+    pos = i => [W - 56 - sz, 236 + i * (sz + 10)];
+  }
+  fl.forEach((f, i) => { const [x, y] = pos(i); introDrawFaceTile(ctx, f.canvas, x, y, sz, st); });
+}
+async function introAddFace(key, label, src) {
+  if (!introState) return;
+  if (introState.faces.some(f => f.key === key)) return;
+  if (introState.faces.length >= INTRO_FACE_MAX) { introState.fileError = `表情差分は${INTRO_FACE_MAX}枚までです`; introRender(); return; }
+  try {
+    const img = (typeof src === 'string') ? await introLoadImage(src) : await introReadFile(src);
+    if (!introState) return;
+    if (introState.faces.length >= INTRO_FACE_MAX) return;
+    introState.faces.push({ key, label, canvas: introShrink(img) });
+    introState.fileError = '';
+  } catch (e) {
+    if (!introState) return;
+    introState.fileError = `表情差分「${label}」：` + (introImageErrorText(e) || '画像を読み込めませんでした');
+  }
+  introSyncControls(); introRender();
+}
+function introRemoveFace(key) {
+  if (!introState) return;
+  const i = introState.faces.findIndex(f => f.key === key);
+  if (i < 0) return;
+  introState.faces[i].canvas.width = 0; introState.faces[i].canvas.height = 0;
+  introState.faces.splice(i, 1);
+  introState.fileError = '';
+  introSyncControls(); introRender();
+}
+
 // 紹介画像を cv に描く。入りきらない項目があれば、overflow: true を返す
 function introDraw(cv, st, data) {
   const L = INTRO_LAYOUTS[st.layout] || INTRO_LAYOUTS.v;
@@ -501,6 +573,7 @@ function introDraw(cv, st, data) {
   ctx.textBaseline = 'alphabetic';
   introDrawBackground(ctx, W, H, st);
   introDrawPortrait(ctx, W, H, st);
+  introDrawFaces(ctx, W, H, st);
   if (st.layout === 'b') return introDrawBodyLayout(ctx, st, data, W, H);
   const vertical = st.layout === 'v';
   const PAD = vertical ? 34 : 36;
@@ -561,13 +634,14 @@ function introRenderSoon() {
 function introCloseDialog() {
   const ov = document.getElementById('intro-overlay');
   if (ov) ov.remove();
+  if (introState && introState.faces) introState.faces.forEach(f => { f.canvas.width = 0; f.canvas.height = 0; });
   introState = null;
 }
 
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '' };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], fz: 1.6, fx: 0.5, fy: 0.2 };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -578,6 +652,9 @@ function openIntroImage() {
   const thBtn = (key, title, url) => `<button type="button" class="intro-th" data-key="${key}" title="${title}" style="width:54px;height:54px;border-radius:8px;border:2px solid #555;padding:0;background:#000 center top/cover no-repeat url('${url}');cursor:pointer;"></button>`;
   const th = saved.map((src, i) => thBtn('u' + i, '保存してある画像' + (i + 1), src)).join('');
   const smp = introSamplesUsable() ? INTRO_SAMPLES.map((m, i) => thBtn('s' + i, '見本：' + m.name, 'samples/' + m.file + '_s.webp')).join('') : '';
+  const fBtn = (key, title, url) => thBtn(key, title, url).replace('class="intro-th"', 'class="intro-fc"');
+  const thf = saved.map((src, i) => fBtn('fu' + i, '保存してある画像' + (i + 1), src)).join('');
+  const smpf = introSamplesUsable() ? INTRO_SAMPLES.map((m, i) => fBtn('fs' + i, '見本：' + m.name, 'samples/' + m.file + '_s.webp')).join('') : '';
   ov.innerHTML = `<div style="max-width:560px;margin:0 auto;background:#18181c;border:1.5px solid #8b0000;border-radius:10px;color:#eee;min-height:100%;box-sizing:border-box;">
     <div style="position:sticky;top:0;z-index:2;background:#18181c;padding:10px 12px 6px;border-radius:10px 10px 0 0;">
       <div style="color:#f0a0a0;font-weight:bold;margin-bottom:6px;">🌟 紹介画像</div>
@@ -616,6 +693,18 @@ function openIntroImage() {
         ${[['head', '頭'], ['arm', '腕'], ['body', '胴'], ['leg', '脚']].map(([k, n]) => `<div style="margin-top:6px;"><b style="color:#9fd8ff;">${n}</b> 左右 <input type="range" class="intro-anc" data-k="${k}" data-ax="x" min="0" max="100" step="1" value="${Math.round(introState.anchors[k].x * 100)}" style="vertical-align:middle;width:30%;"> 上下 <input type="range" class="intro-anc" data-k="${k}" data-ax="y" min="0" max="100" step="1" value="${Math.round(introState.anchors[k].y * 100)}" style="vertical-align:middle;width:30%;"></div>`).join('')}
         <button type="button" class="sec" id="intro-anc-reset" style="margin-top:8px;">線の先をもどす</button>
       </details>
+      <div style="${h}">表情差分（顔だけ切り出して、小さく並べます。最大${INTRO_FACE_MAX}枚）</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${thf}
+        <button type="button" class="sec" id="intro-f-file">ファイルを選ぶ</button>
+        <button type="button" class="sec" id="intro-f-none">全部外す</button>
+        <input type="file" id="intro-f-input" accept="image/*" multiple style="display:none;">
+      </div>
+      ${smpf ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">見本の立ち絵</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${smpf}</div>` : ''}
+      <div id="intro-fpos" style="margin-top:8px;font-size:.82rem;">
+        <div>顔の大きさ <input type="range" id="intro-fz" min="100" max="600" step="5" value="160" style="vertical-align:middle;width:55%;"> <span id="intro-fz-v">160%</span></div>
+        <div>左右 <input type="range" id="intro-fx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
+        <div>上下 <input type="range" id="intro-fy" min="0" max="100" step="1" value="20" style="vertical-align:middle;width:60%;"></div>
+      </div>
       <div style="${h}">載せる項目（名前とクラスは、いつも載ります）</div>
       ${INTRO_SHOW_ITEMS.map(([k, n]) => `<label style="${lab}"><input type="checkbox" class="intro-show" data-k="${k}" ${introState.show[k] ? 'checked' : ''}> ${n}</label>`).join('')}
       <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;">
@@ -641,6 +730,9 @@ function introSyncControls() {
   ov.querySelector('#intro-ps-v').textContent = Math.round(introState.ps * 100) + '%';
   ov.querySelectorAll('.intro-th').forEach(b => { b.style.borderColor = (introState.pKey === b.dataset.key) ? '#fff' : '#555'; });
   ov.querySelector('#intro-anchor-box').style.display = (introState.layout === 'b' && introState.show.parts) ? '' : 'none';
+  ov.querySelectorAll('.intro-fc').forEach(b => { b.style.borderColor = introState.faces.some(f => f.key === b.dataset.key) ? '#fff' : '#555'; });
+  ov.querySelector('#intro-fz-v').textContent = Math.round(introState.fz * 100) + '%';
+  ov.querySelector('#intro-fpos').style.opacity = introState.faces.length ? '1' : '.45';
   ov.querySelector('#intro-pos').style.opacity = introState.pImg ? '1' : '.45';
 }
 
@@ -702,6 +794,23 @@ function introWire(ov, saved) {
     q('#intro-ps').value = 100; q('#intro-px').value = 0; q('#intro-py').value = 0; q('#intro-flip').checked = false;
     introSyncControls(); introRenderSoon();
   };
+  ov.querySelectorAll('.intro-fc').forEach(b => b.addEventListener('click', () => {
+    const key = b.dataset.key;
+    if (introState.faces.some(f => f.key === key)) { introRemoveFace(key); return; }
+    const i = Number(key.slice(2));
+    if (key[1] === 's') introAddFace(key, INTRO_SAMPLES[i].name, 'samples/' + INTRO_SAMPLES[i].file + '.webp');
+    else introAddFace(key, '保存画像' + (i + 1), saved[i]);
+  }));
+  q('#intro-f-file').onclick = () => q('#intro-f-input').click();
+  q('#intro-f-input').addEventListener('change', async ev => {
+    const files = Array.from(ev.target.files || []);
+    ev.target.value = '';
+    for (const f of files) { if (!introState) return; await introAddFace('ff' + (++introFaceSeq), (f.name || '画像').replace(/\.[^.]+$/, '').slice(0, 20), f); }
+  });
+  q('#intro-f-none').onclick = () => { [...introState.faces].forEach(f => introRemoveFace(f.key)); };
+  q('#intro-fz').addEventListener('input', e => { introState.fz = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
+  q('#intro-fx').addEventListener('input', e => { introState.fx = Number(e.target.value) / 100; introRenderSoon(); });
+  q('#intro-fy').addEventListener('input', e => { introState.fy = Number(e.target.value) / 100; introRenderSoon(); });
   ov.querySelectorAll('.intro-show').forEach(c => c.addEventListener('change', () => { introState.show[c.dataset.k] = !!c.checked; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   q('#intro-save').onclick = () => {
     const cv = q('#intro-canvas');
