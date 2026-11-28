@@ -553,15 +553,37 @@ function introFaceDefaults(w, h) {
   if (ar >= 1.2) return { z: 1.0, x: 0.5, y: Math.min(0.5, (w / 2) / h) };
   return { z: 1.0, x: 0.5, y: 0.5 };
 }
+// ファイルを読み、縮めた canvas にして返す。大きな写真を何枚も続けて読むと、スマホ(特にiPhone)はメモリが足りなくなるので、
+// 読み込みの時点で小さくする(createImageBitmap)。使えない端末では、ふつうに読んでから縮める
+async function introReadFileShrunk(file) {
+  if (!file) throw new Error('none');
+  if (file.type && !/^image\//.test(file.type)) throw new Error('type');
+  if (file.size > INTRO_FILE_MAX) throw new Error('big');
+  if (typeof createImageBitmap === 'function') {
+    let bm = null;
+    try {
+      bm = await createImageBitmap(file, { resizeWidth: INTRO_FACE_WORK, resizeQuality: 'high' });
+      const k = Math.min(1, INTRO_FACE_WORK / Math.max(bm.width, bm.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(bm.width * k)); cv.height = Math.max(1, Math.round(bm.height * k));
+      const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(bm, 0, 0, cv.width, cv.height);
+      return cv;
+    } catch (e) { /* 読めなかったら、ふつうの方法で試す */ }
+    finally { if (bm && bm.close) bm.close(); }
+  }
+  const img = await introReadFile(file);
+  const cv = introShrink(img);
+  img.src = '';
+  return cv;
+}
 async function introAddFace(key, label, src) {
   if (!introState) return;
   if (introState.faces.some(f => f.key === key)) return;
   if (introState.faces.length >= INTRO_FACE_MAX) { introState.fileError = `表情差分は${INTRO_FACE_MAX}枚までです`; introRender(); return; }
   try {
-    const img = (typeof src === 'string') ? await introLoadImage(src) : await introReadFile(src);
+    const cvf = (typeof src === 'string') ? introShrink(await introLoadImage(src)) : await introReadFileShrunk(src);
     if (!introState) return;
     if (introState.faces.length >= INTRO_FACE_MAX) return;
-    const cvf = introShrink(img);
     if (!introState.faces.length) {
       const d = introFaceDefaults(cvf.width, cvf.height);
       introState.fz = d.z; introState.fx = d.x; introState.fy = d.y;
