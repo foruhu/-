@@ -56,6 +56,12 @@ async function cciAddItem(key, label, src) {
     const img = (typeof src === 'string') ? await introLoadImage(src) : await introReadFile(src);
     if (!cciState) return;
     const cv = cciShrink(img);
+    if (!cciState.items.length && typeof introFaceDefaults === 'function') {
+      const d = introFaceDefaults(cv.width, cv.height);
+      cciState.zoom = d.z; cciState.cx = d.x; cciState.cy = d.y;
+      const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
+      set('cci-zoom', Math.round(d.z * 100)); set('cci-cx', Math.round(d.x * 100)); set('cci-cy', Math.round(d.y * 100));
+    }
     cciState.items.push({ key, label, canvas: cv });
     cciState.cur = cciState.items.length - 1;
     cciSetStatus('', false);

@@ -19,7 +19,7 @@ const INTRO_BGS = [
   { id: 'ash', name: '灰', stops: ['#1c1c1f', '#5a5a62'] },
   { id: 'paper', name: '白', stops: ['#f4f1ea', '#cfc7b8'] }
 ];
-const INTRO_SHOW_ITEMS = [['stats', '行動値・強化値'], ['skills', 'スキル'], ['parts', 'マニューバ'], ['miren', '未練']];
+const INTRO_SHOW_ITEMS = [['stats', '行動値・強化値'], ['skills', 'スキル'], ['parts', 'マニューバ'], ['ptags', 'マニューバの詳細(タイミング・コスト・射程。縦長・横長のとき。人体図はいつも載ります)'], ['miren', '未練']];
 // 見本の立ち絵（samples フォルダの画像。パソコンの中のファイルとして直接開いているときは、画像を取り込めないので出さない）
 const INTRO_SAMPLES = [
   { file: 'doll_blonde', name: '金髪' },
@@ -31,7 +31,7 @@ const INTRO_SAMPLES = [
 const introSamplesUsable = () => /^https?:$/.test(location.protocol);
 const INTRO_PREF_KEY = 'necro_intro_prefs';
 const INTRO_FILE_MAX = 30 * 1024 * 1024;
-const INTRO_FONT = 'sans-serif';
+const INTRO_FONT = '"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif CJK JP","Noto Serif JP","MS PMincho",serif';
 // タイトル(シナリオ名・名前・クラス)用の、明朝体の書体。入っていない端末では、ふつうの明朝・セリフ体になる
 const INTRO_TITLE_FONT = '"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif CJK JP","Noto Serif JP","MS PMincho",serif';
 let introState = null;
@@ -44,7 +44,7 @@ function introLoadPrefs() {
   try { o = JSON.parse(localStorage.getItem(INTRO_PREF_KEY) || 'null') || {}; } catch (e) { o = {}; }
   if (typeof o !== 'object') o = {};
   const show = {};
-  INTRO_SHOW_ITEMS.forEach(([k]) => { show[k] = !(o.show && o.show[k] === false); });
+  INTRO_SHOW_ITEMS.forEach(([k]) => { show[k] = k === 'ptags' ? !!(o.show && o.show[k] === true) : !(o.show && o.show[k] === false); });
   return {
     layout: INTRO_LAYOUTS[o.layout] ? o.layout : 'v',
     bg: INTRO_BGS.some(b => b.id === o.bg) ? o.bg : 'necro',
@@ -226,7 +226,14 @@ function introBuildContent(ctx, data, st, iw, fs, headerInPanel) {
     title('マニューバ');
     data.parts.forEach(g => {
       const y0 = y;
-      text(g.names.join('・'), u * 2.3, u, '#fff');
+      if (st.show.ptags && g.items && g.items.length) {
+        g.items.forEach(it => {
+          const d = [it.timing, it.cost !== '' ? 'コスト' + it.cost : '', it.range !== '' ? '射程' + it.range : ''].filter(Boolean).join(' / ');
+          text(d ? `${it.name}　〔${d}〕` : it.name, u * 2.3, u * 0.92, '#fff');
+        });
+      } else {
+        text(g.names.join('・'), u * 2.3, u, '#fff');
+      }
       ops.push({ t: 'badge', s: g.label, x: 0, y: y0 - u * 0.05, sz: u * 1.55 });
       if (y - y0 < u * 1.55) y = y0 + Math.round(u * 1.55);
       y += Math.round(u * 0.22);
@@ -522,7 +529,7 @@ function introDrawFaceTile(ctx, src, x, y, sz, st) {
   ctx.setLineDash([6, 5]); ctx.strokeStyle = 'rgba(201,184,160,.6)'; ctx.lineWidth = 1.5; ctx.strokeRect(x + 5, y + 5, sz - 10, sz - 10);
   ctx.restore();
 }
-function introDrawFaces(ctx, W, H, st) {
+function introDrawFaces(ctx, W, H, st, limit) {
   const fl = (st.faces || []).slice(0, INTRO_FACE_MAX);
   if (!fl.length) return;
   const gap = 12;
@@ -534,9 +541,17 @@ function introDrawFaces(ctx, W, H, st) {
     pos = i => [670, 60 + i * (sz + gap)];
   } else {
     sz = 120;
+    if (limit) sz = Math.max(70, Math.min(120, Math.floor((limit - 236 - (fl.length - 1) * 10) / fl.length)));
     pos = i => [W - 56 - sz, 236 + i * (sz + 10)];
   }
   fl.forEach((f, i) => { const [x, y] = pos(i); introDrawFaceTile(ctx, f.canvas, x, y, sz, st); });
+}
+// 顔を切り出す初めの位置。縦に長い全身の絵なら上のほうを大きめに、バストアップなど縦が短い絵なら、上を合わせてそのまま正方形に
+function introFaceDefaults(w, h) {
+  const ar = h / w;
+  if (ar >= 1.8) return { z: 1.6, x: 0.5, y: 0.2 };
+  if (ar >= 1.2) return { z: 1.0, x: 0.5, y: Math.min(0.5, (w / 2) / h) };
+  return { z: 1.0, x: 0.5, y: 0.5 };
 }
 async function introAddFace(key, label, src) {
   if (!introState) return;
@@ -546,7 +561,14 @@ async function introAddFace(key, label, src) {
     const img = (typeof src === 'string') ? await introLoadImage(src) : await introReadFile(src);
     if (!introState) return;
     if (introState.faces.length >= INTRO_FACE_MAX) return;
-    introState.faces.push({ key, label, canvas: introShrink(img) });
+    const cvf = introShrink(img);
+    if (!introState.faces.length) {
+      const d = introFaceDefaults(cvf.width, cvf.height);
+      introState.fz = d.z; introState.fx = d.x; introState.fy = d.y;
+      const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
+      set('intro-fz', Math.round(d.z * 100)); set('intro-fx', Math.round(d.x * 100)); set('intro-fy', Math.round(d.y * 100));
+    }
+    introState.faces.push({ key, label, canvas: cvf });
     introState.fileError = '';
   } catch (e) {
     if (!introState) return;
@@ -573,7 +595,7 @@ function introDraw(cv, st, data) {
   ctx.textBaseline = 'alphabetic';
   introDrawBackground(ctx, W, H, st);
   introDrawPortrait(ctx, W, H, st);
-  introDrawFaces(ctx, W, H, st);
+  if (st.layout !== 'v') introDrawFaces(ctx, W, H, st);
   if (st.layout === 'b') return introDrawBodyLayout(ctx, st, data, W, H);
   const vertical = st.layout === 'v';
   const PAD = vertical ? 34 : 36;
@@ -598,6 +620,7 @@ function introDraw(cv, st, data) {
   introRoundRect(ctx, px, py, pw, ph, 4); ctx.clip();
   introDrawOps(ctx, built.ops, px + PAD, py + PAD);
   ctx.restore();
+  if (vertical) introDrawFaces(ctx, W, H, st, py - 14);
   ctx.save();
   ctx.font = `16px ${INTRO_FONT}`; ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.textAlign = 'right';
   ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 4;
