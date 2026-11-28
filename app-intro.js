@@ -3,7 +3,7 @@
 const INTRO_LAYOUTS = {
   v: { w: 1080, h: 1350, label: '縦長（1080×1350）' },
   h: { w: 1600, h: 900, label: '横長（1600×900）' },
-  b: { w: 1080, h: 1620, label: '人体図（1080×1620）：頭・腕・胴・脚の札を、線で結ぶ' }
+  b: { w: 1080, h: 1620, label: '人体図（1080×1620）：頭・腕・胴・脚の札を、赤い糸で結ぶ' }
 };
 // 人体図で、線の先(立ち絵の上の場所)の初めの位置。画像全体に対する割合(0〜1)。立ち絵に合わせて、画面で動かせる
 function introDefaultAnchors() {
@@ -11,6 +11,7 @@ function introDefaultAnchors() {
 }
 // 背景の見本。stops は上から下への色、grid は格子の線を重ねる
 const INTRO_BGS = [
+  { id: 'necro', name: '廃墟', stops: ['#2a1a1a', '#0b0707'], necro: true },
   { id: 'grid', name: '格子', stops: ['#1b2a78', '#0d1440'], grid: true },
   { id: 'night', name: '暗夜', stops: ['#0b0b18', '#2a1a44'] },
   { id: 'blood', name: '血', stops: ['#1a0505', '#6b1414'] },
@@ -45,7 +46,7 @@ function introLoadPrefs() {
   INTRO_SHOW_ITEMS.forEach(([k]) => { show[k] = !(o.show && o.show[k] === false); });
   return {
     layout: INTRO_LAYOUTS[o.layout] ? o.layout : 'v',
-    bg: INTRO_BGS.some(b => b.id === o.bg) ? o.bg : 'grid',
+    bg: INTRO_BGS.some(b => b.id === o.bg) ? o.bg : 'necro',
     dim: (typeof o.dim === 'number' && o.dim >= 0 && o.dim <= 0.7) ? o.dim : 0.3,
     show
   };
@@ -89,8 +90,10 @@ function introGatherData() {
   const txt = id => (document.getElementById(id)?.textContent || '').trim();
   const parts = [];
   ['頭', '腕', '胴', '脚'].forEach(lab => {
-    const names = (d.parts || []).filter(p => p.name && (p.location || '').includes(lab)).map(p => (p.isBroken ? '×' : '') + p.name);
-    if (names.length) parts.push({ label: lab, names });
+    const list = (d.parts || []).filter(p => p.name && (p.location || '').includes(lab));
+    const names = list.map(p => (p.isBroken ? '×' : '') + p.name);
+    const items = list.map(p => ({ name: (p.isBroken ? '×' : '') + p.name, timing: p.timing || '', cost: p.cost || '', range: p.range || '' }));
+    if (names.length) parts.push({ label: lab, names, items });
   });
   return {
     name: (d.name || '').trim() || '(名前未入力)',
@@ -138,6 +141,14 @@ function introDrawBackground(ctx, W, H, st) {
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, bg.stops[0]); g.addColorStop(1, bg.stops[1]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (bg.necro) {
+    const rg = ctx.createRadialGradient(W / 2, H * 0.45, 60, W / 2, H * 0.5, Math.max(W, H) * 0.75);
+    rg.addColorStop(0, '#2c1b1b'); rg.addColorStop(1, '#0a0606');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(140,30,30,.16)'; ctx.lineWidth = 1;
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 44; i++) { const y = rnd() * H; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y + (rnd() - 0.5) * 60); ctx.stroke(); }
+  }
   if (bg.grid) {
     ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
     ctx.beginPath();
@@ -169,7 +180,7 @@ function introBuildContent(ctx, data, st, iw, fs, headerInPanel) {
   let y = 0;
   const u = (headerInPanel ? 30 : 36) * fs;
   const gap = u * 0.55;
-  const ACC = '#9fd8ff', SUB = '#c9c9d6';
+  const ACC = '#c9b8a0', SUB = '#c9c9d6';
   const text = (s, x, size, color, opt = {}) => {
     const font = `${opt.bold ? 'bold ' : ''}${size}px ${F}`;
     introWrap(ctx, s, iw - x, font).forEach(l => {
@@ -242,23 +253,21 @@ function introDrawOps(ctx, ops, ox, oy) {
     if (o.t === 'text') { ctx.font = o.font; ctx.fillStyle = o.color; ctx.fillText(o.s, ox + o.x, oy + o.y); return; }
     if (o.t === 'title') { o.block.draw(ctx, ox, oy + o.y); return; }
     if (o.t === 'badge') {
-      introCutRect(ctx, ox + o.x, oy + o.y, o.sz, o.sz, o.sz * 0.25);
-      ctx.fillStyle = 'rgba(159,216,255,.16)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(159,216,255,.9)'; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.fillStyle = '#8b1a1a'; ctx.fillRect(ox + o.x, oy + o.y, o.sz, o.sz);
       ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-      ctx.font = `bold ${o.sz * 0.62}px ${INTRO_TITLE_FONT}`; ctx.fillStyle = '#e8f6ff';
+      ctx.font = `bold ${o.sz * 0.66}px ${INTRO_TITLE_FONT}`; ctx.fillStyle = '#eadfcf';
       ctx.fillText(o.s, ox + o.x + o.sz / 2, oy + o.y + o.sz / 2 + o.sz * 0.03);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       return;
     }
-    if (o.t === 'rule') { ctx.strokeStyle = 'rgba(159,216,255,.45)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ox + o.x1, oy + o.y); ctx.lineTo(ox + o.x2, oy + o.y); ctx.stroke(); return; }
+    if (o.t === 'rule') { ctx.strokeStyle = 'rgba(176,28,28,.45)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ox + o.x1, oy + o.y); ctx.lineTo(ox + o.x2, oy + o.y); ctx.stroke(); return; }
     if (o.t === 'chip') {
-      introRoundRect(ctx, ox + o.x, oy + o.y, o.w, o.h, o.h / 2);
-      ctx.fillStyle = 'rgba(255,255,255,.1)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 1.5; ctx.stroke();
+      introRoundRect(ctx, ox + o.x, oy + o.y, o.w, o.h, 3);
+      ctx.fillStyle = 'rgba(139,26,26,.28)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(176,28,28,.9)'; ctx.lineWidth = 1.5; ctx.stroke();
       const mid = oy + o.y + o.h / 2;
       ctx.textBaseline = 'middle';
-      ctx.font = `bold ${o.u * 0.78}px ${INTRO_FONT}`; ctx.fillStyle = '#9fd8ff';
+      ctx.font = `bold ${o.u * 0.78}px ${INTRO_FONT}`; ctx.fillStyle = '#c9b8a0';
       ctx.fillText(o.k, ox + o.x + o.u * 0.75, mid);
       const kw = ctx.measureText(o.k).width;
       ctx.font = `bold ${o.u}px ${INTRO_FONT}`; ctx.fillStyle = '#fff';
@@ -313,19 +322,19 @@ function introTitleBlock(ctx, st, data, maxW, k) {
       if (sc) {
         ctx.font = `bold ${scSize}px ${FT}`;
         ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 8;
-        ctx.fillStyle = '#9fd8ff';
+        ctx.fillStyle = '#c9b8a0';
         introFillSpaced(ctx, scLabel, x, y + scSize, scSp);
         ctx.shadowBlur = 0;
         const lx = x + scW + 16 * k, ly = y + scSize * 0.62;
         if (lx < x + maxW) {
           const g = ctx.createLinearGradient(lx, 0, x + maxW, 0);
-          g.addColorStop(0, 'rgba(159,216,255,.9)'); g.addColorStop(1, 'rgba(159,216,255,0)');
+          g.addColorStop(0, 'rgba(176,28,28,.9)'); g.addColorStop(1, 'rgba(176,28,28,0)');
           ctx.strokeStyle = g; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(x + maxW, ly); ctx.stroke();
         }
       }
       // 名前：青い光とかげをつけて、明朝体で大きく
       ctx.font = `bold ${nSize}px ${FT}`;
-      ctx.shadowColor = 'rgba(110,170,255,.95)'; ctx.shadowBlur = 26 * k;
+      ctx.shadowColor = 'rgba(170,20,20,.95)'; ctx.shadowBlur = 26 * k;
       ctx.fillStyle = '#fff';
       introFillSpaced(ctx, data.name, x, y + nameTop + nSize, nSp);
       ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 12 * k;
@@ -334,7 +343,7 @@ function introTitleBlock(ctx, st, data, maxW, k) {
       // 名前の下の線と、始まりのひし形
       const uy = y + ulY;
       const g2 = ctx.createLinearGradient(x, 0, x + maxW, 0);
-      g2.addColorStop(0, 'rgba(255,255,255,.95)'); g2.addColorStop(0.55, 'rgba(159,216,255,.7)'); g2.addColorStop(1, 'rgba(159,216,255,0)');
+      g2.addColorStop(0, 'rgba(255,255,255,.95)'); g2.addColorStop(0.55, 'rgba(176,28,28,.7)'); g2.addColorStop(1, 'rgba(176,28,28,0)');
       ctx.strokeStyle = g2; ctx.lineWidth = Math.max(2, 3 * k);
       ctx.beginPath(); ctx.moveTo(x + 18 * k, uy); ctx.lineTo(x + maxW, uy); ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.beginPath();
@@ -342,7 +351,7 @@ function introTitleBlock(ctx, st, data, maxW, k) {
       if (cLabel) {
         ctx.font = `bold ${cSize}px ${FT}`;
         ctx.shadowColor = 'rgba(0,0,0,.95)'; ctx.shadowBlur = 12;
-        ctx.fillStyle = '#e8ecff';
+        ctx.fillStyle = '#eadfcf';
         introFillSpaced(ctx, cLabel, x + 2, y + cTop + cSize, cSp);
         introFillSpaced(ctx, cLabel, x + 2, y + cTop + cSize, cSp);
       }
@@ -379,58 +388,81 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
       cards.push({ lab, key, side, lines, x, y: Math.round(ty * H), w: cw, h });
     });
     const anchors = st.anchors || introDefaultAnchors();
-    const TAG = { head: 'HEAD', arm: 'ARM', body: 'BODY', leg: 'LEG' };
-    // 線(札の端から、立ち絵の指す場所まで。光らせて、先に輪を置く)
+    const BONE = '#eadfcf', BONE2 = '#c9b8a0', RED = '#8b1a1a', THREAD = '#b01c1c';
+    const rh = 58, hh = 64, nfz = 27;
+    const rowsOf = g => {
+      const it = g.items && g.items.length ? g.items : g.names.map(n => ({ name: n, timing: '', cost: '', range: '' }));
+      return it.length > 4 ? it.slice(0, 3).concat([{ more: it.length - 3 }]) : it;
+    };
+    const ncw = 380, npad = 16;
+    const ncards = [];
+    [['頭', 'head', 'L', 0.17], ['腕', 'arm', 'R', 0.29], ['胴', 'body', 'L', 0.43], ['脚', 'leg', 'R', 0.57]].forEach(([lab, key, side, ty]) => {
+      const g = data.parts.find(q => q.label === lab);
+      if (!g) return;
+      const rows = rowsOf(g);
+      const h = npad * 2 + hh + rows.length * rh;
+      ncards.push({ lab, key, side, rows, x: side === 'L' ? 30 : W - 30 - ncw, y: Math.round(ty * H), w: ncw, h });
+    });
+    // 糸(札の端から、途中でくるんと輪を作って、立ち絵の指す場所まで。先は結び目)
     ctx.save();
-    cards.forEach(c => {
+    ncards.forEach(c => {
       const a = anchors[c.key] || introDefaultAnchors()[c.key];
-      const sx = c.side === 'L' ? c.x + c.w : c.x, sy = c.y + 28;
+      const sx = c.side === 'L' ? c.x + c.w : c.x, sy = c.y + 32;
       const ax = a.x * W, ay = a.y * H;
-      const ex = sx + (c.side === 'L' ? 34 : -34);
-      ctx.shadowColor = 'rgba(120,200,255,.9)'; ctx.shadowBlur = 12;
-      ctx.strokeStyle = 'rgba(190,230,255,.95)'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, sy); ctx.lineTo(ax, ay); ctx.stroke();
+      const dx = ax - sx, dy = ay - sy, L = Math.max(1, Math.hypot(dx, dy)), ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+      const R = Math.min(34, L * 0.13), sg = c.side === 'L' ? 1 : -1;
+      ctx.lineCap = 'round'; ctx.strokeStyle = THREAD; ctx.lineWidth = 3;
+      ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 6;
+      ctx.beginPath();
+      for (let i = 0; i <= 160; i++) {
+        const t = i / 160, env = Math.pow(Math.sin(Math.PI * t), 0.8);
+        const al = t * L - R * 1.9 * Math.sin(4 * Math.PI * t) * env;
+        const pp = sg * R * (1 - Math.cos(4 * Math.PI * t)) * 0.9 * env - Math.sin(Math.PI * t) * 14 * sg;
+        const X = sx + ux * al + nx * pp, Y = sy + uy * al + ny * pp;
+        if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+      }
+      ctx.stroke();
       ctx.shadowBlur = 0;
-      ctx.beginPath(); ctx.arc(ax, ay, 16, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(190,230,255,.8)'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.shadowColor = 'rgba(120,200,255,.9)'; ctx.shadowBlur = 10;
-      ctx.beginPath(); ctx.arc(ax, ay, 7, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.fillStyle = BONE; ctx.beginPath(); ctx.arc(ax, ay, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(ax, ay, 15, 0, Math.PI * 2); ctx.stroke();
     });
     ctx.restore();
-    cards.forEach(c => {
+    ncards.forEach(c => {
       ctx.save();
-      // 札の本体(角を斜めに切った形、上から下へ濃くなる)
-      introCutRect(ctx, c.x, c.y, c.w, c.h, 22);
-      const gr = ctx.createLinearGradient(0, c.y, 0, c.y + c.h);
-      gr.addColorStop(0, 'rgba(26,34,56,.9)'); gr.addColorStop(1, 'rgba(8,8,18,.88)');
-      ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 16;
-      ctx.fillStyle = gr; ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(159,216,255,.85)'; ctx.lineWidth = 2; ctx.stroke();
-      // 内側の細い線
-      introCutRect(ctx, c.x + 6, c.y + 6, c.w - 12, c.h - 12, 18);
-      ctx.strokeStyle = 'rgba(159,216,255,.2)'; ctx.lineWidth = 1; ctx.stroke();
-      // 見出し：バッジ(部位の漢字)と、英字の小さな表示
-      const bs = 44, bx = c.x + pad, by = c.y + pad - 2;
-      introCutRect(ctx, bx, by, bs, bs, 11);
-      ctx.fillStyle = 'rgba(159,216,255,.2)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(190,230,255,.95)'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-      ctx.font = `bold 30px ${INTRO_TITLE_FONT}`; ctx.fillStyle = '#fff';
-      ctx.shadowColor = 'rgba(120,200,255,.9)'; ctx.shadowBlur = 8;
-      ctx.fillText(c.lab, bx + bs / 2, by + bs / 2 + 1);
-      ctx.shadowBlur = 0; ctx.textAlign = 'left';
-      ctx.font = `bold 18px ${F}`; ctx.fillStyle = 'rgba(159,216,255,.85)';
-      introFillSpaced(ctx, TAG[c.key] || '', bx + bs + 14, by + bs / 2 + 1, 4);
-      // 見出しの下の線
-      const ly = by + bs + 10;
-      const lg = ctx.createLinearGradient(c.x + pad, 0, c.x + c.w - pad, 0);
-      lg.addColorStop(0, 'rgba(159,216,255,.9)'); lg.addColorStop(1, 'rgba(159,216,255,0)');
-      ctx.strokeStyle = lg; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(c.x + pad, ly); ctx.lineTo(c.x + c.w - pad, ly); ctx.stroke();
-      // マニューバ名
-      ctx.textBaseline = 'alphabetic';
-      ctx.font = `${fz}px ${F}`; ctx.fillStyle = '#fff';
-      c.lines.forEach((l, i) => ctx.fillText(l, c.x + pad, ly + 8 + (i + 1) * lh - 6));
+      ctx.fillStyle = 'rgba(16,10,10,.92)'; ctx.fillRect(c.x, c.y, c.w, c.h);
+      ctx.strokeStyle = RED; ctx.lineWidth = 3; ctx.strokeRect(c.x, c.y, c.w, c.h);
+      ctx.setLineDash([8, 6]); ctx.strokeStyle = 'rgba(201,184,160,.55)'; ctx.lineWidth = 1.5;
+      ctx.strokeRect(c.x + 7, c.y + 7, c.w - 14, c.h - 14); ctx.setLineDash([]);
+      ctx.fillStyle = RED; ctx.fillRect(c.x + npad, c.y + npad, 52, 52);
+      ctx.fillStyle = BONE; ctx.font = `bold 36px ${INTRO_TITLE_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(c.lab, c.x + npad + 26, c.y + npad + 28); ctx.textAlign = 'left';
+      ctx.strokeStyle = RED; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(c.x + npad + 64, c.y + npad + 26); ctx.lineTo(c.x + c.w - npad, c.y + npad + 26); ctx.stroke();
+      c.rows.forEach((r, i) => {
+        const y = c.y + npad + hh + i * rh + rh / 2;
+        ctx.textBaseline = 'middle';
+        if (r.more) { ctx.font = `${nfz - 3}px ${INTRO_TITLE_FONT}`; ctx.fillStyle = BONE2; ctx.fillText(`…ほか${r.more}件`, c.x + npad, y); return; }
+        // 名前(長いときは詰める)
+        let nm = r.name; ctx.font = `${nfz}px ${INTRO_TITLE_FONT}`;
+        while (nm.length > 1 && ctx.measureText(nm).width > c.w - npad * 2) nm = nm.slice(0, -1);
+        if (nm !== r.name) nm = nm.slice(0, -1) + '…';
+        ctx.fillStyle = BONE; ctx.fillText(nm, c.x + npad, y - 8);
+        let tx = c.x + npad;
+        const tag = (str, fill) => {
+          ctx.font = `bold 15px ${F}`;
+          const w = ctx.measureText(str).width + 14;
+          if (tx + w > c.x + c.w - npad) return;
+          if (fill) { ctx.fillStyle = RED; ctx.fillRect(tx, y + 8, w, 22); } else { ctx.strokeStyle = RED; ctx.lineWidth = 1.5; ctx.strokeRect(tx, y + 8, w, 22); }
+          ctx.fillStyle = fill ? BONE : BONE2; ctx.fillText(str, tx + 7, y + 19); tx += w + 6;
+        };
+        if (r.timing) tag(r.timing, true);
+        if (r.cost !== '') tag('コスト' + r.cost, false);
+        if (r.range !== '') tag('射程' + r.range, false);
+        if (i < c.rows.length - 1) {
+          ctx.strokeStyle = 'rgba(201,184,160,.25)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
+          ctx.beginPath(); ctx.moveTo(c.x + npad, y + rh / 2 - 2); ctx.lineTo(c.x + c.w - npad, y + rh / 2 - 2); ctx.stroke(); ctx.setLineDash([]);
+        }
+      });
       ctx.restore();
     });
   }
@@ -446,10 +478,10 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
   const ph = Math.min(maxH, Math.round(built.h + PAD * 2));
   const py = H - 40 - ph;
   ctx.save();
-  introRoundRect(ctx, px, py, pw, ph, 28);
-  ctx.fillStyle = 'rgba(10,10,20,.8)'; ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 2; ctx.stroke();
-  introRoundRect(ctx, px, py, pw, ph, 28); ctx.clip();
+  introRoundRect(ctx, px, py, pw, ph, 4);
+  ctx.fillStyle = 'rgba(16,10,10,.9)'; ctx.fill();
+  ctx.strokeStyle = '#8b1a1a'; ctx.lineWidth = 3; ctx.stroke();
+  introRoundRect(ctx, px, py, pw, ph, 4); ctx.clip();
   introDrawOps(ctx, built.ops, px + PAD, py + PAD);
   ctx.restore();
   ctx.save();
@@ -487,10 +519,10 @@ function introDraw(cv, st, data) {
   const ph = Math.min(maxH, Math.round(built.h + PAD * 2));
   const py = vertical ? H - 40 - ph : Math.round((H - ph) / 2);
   ctx.save();
-  introRoundRect(ctx, px, py, pw, ph, 28);
-  ctx.fillStyle = 'rgba(10,10,20,.76)'; ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 2; ctx.stroke();
-  introRoundRect(ctx, px, py, pw, ph, 28); ctx.clip();
+  introRoundRect(ctx, px, py, pw, ph, 4);
+  ctx.fillStyle = 'rgba(16,10,10,.88)'; ctx.fill();
+  ctx.strokeStyle = '#8b1a1a'; ctx.lineWidth = 3; ctx.stroke();
+  introRoundRect(ctx, px, py, pw, ph, 4); ctx.clip();
   introDrawOps(ctx, built.ops, px + PAD, py + PAD);
   ctx.restore();
   ctx.save();
@@ -506,7 +538,7 @@ function introSetStatus(msg, bad) {
   const el = document.getElementById('intro-status');
   if (!el) return;
   el.textContent = msg || '';
-  el.style.color = bad ? '#ff9a9a' : '#9fd8ff';
+  el.style.color = bad ? '#ff9a9a' : '#c9b8a0';
   el.style.display = msg ? '' : 'none';
 }
 function introRender() {
