@@ -554,6 +554,12 @@ function introDrawFaces(ctx, W, H, st, limit) {
     x = Math.max(0, Math.min(W - sz, x)); y = Math.max(0, Math.min(H - sz, y));
     st.faceRects.push({ key: f.key, x, y, sz });
     introDrawFaceTile(ctx, f.canvas, x, y, sz, f.crop || { z: 1.6, x: 0.5, y: 0.2 });
+    if (st.hilite && f.key === st.sel && fl.length > 0) {   // プレビューだけに出す「触っている札」の目印(保存する画像には出さない)
+      ctx.save();
+      ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 6; ctx.shadowColor = 'rgba(255,213,74,.9)'; ctx.shadowBlur = 16;
+      ctx.strokeRect(x - 5, y - 5, sz + 10, sz + 10);
+      ctx.restore();
+    }
   });
 }
 // 顔を切り出す初めの位置。縦に長い全身の絵なら上のほうを大きめに、バストアップなど縦が短い絵なら、上を合わせてそのまま正方形に
@@ -621,7 +627,7 @@ async function introAddFace(key, label, src) {
 function introSelectFace(key) {
   if (!introState) return;
   introState.sel = key;
-  introSyncControls();
+  introSyncControls(); introRenderSoon();
 }
 // 選んでいる札の位置を、スライダーに映す
 function introSyncFaceSliders() {
@@ -642,13 +648,35 @@ function introSyncFaceSliders() {
   const f = introState.faces.find(q => q.key === introState.sel);
   if (nm && f) nm.textContent = f.label;
 }
+// 札 key を (x, y) へ動かす(画像の座標)。「位置も全部いっしょに」がオンなら、ほかの札も同じだけ動かす
+function introSetFacePos(key, x, y) {
+  if (!introState) return;
+  const L = INTRO_LAYOUTS[introState.layout] || INTRO_LAYOUTS.v;
+  const rs = introState.faceRects || [];
+  const r = rs.find(q => q.key === key);
+  if (!r) return;
+  const chk = document.getElementById('intro-fpall');
+  const together = !!(chk && chk.checked);
+  let nx = Math.max(0, Math.min(L.w - r.sz, x)), ny = Math.max(0, Math.min(L.h - r.sz, y));
+  if (together) {
+    // 全部いっしょに動かすときは、いちばん端の札が画像の外に出ない範囲で動かす(札どうしの並びを崩さない)
+    let dx = nx - r.x, dy = ny - r.y;
+    const lo = (v, k) => Math.max(v, k);
+    let minDx = -Infinity, maxDx = Infinity, minDy = -Infinity, maxDy = Infinity;
+    rs.forEach(o => { minDx = lo(minDx, -o.x); maxDx = Math.min(maxDx, L.w - o.sz - o.x); minDy = lo(minDy, -o.y); maxDy = Math.min(maxDy, L.h - o.sz - o.y); });
+    dx = Math.max(minDx, Math.min(maxDx, dx)); dy = Math.max(minDy, Math.min(maxDy, dy));
+    rs.forEach(o => { const f = introState.faces.find(q => q.key === o.key); if (f) f.pos = { x: (o.x + dx) / L.w, y: (o.y + dy) / L.h }; });
+    return;
+  }
+  const f0 = introState.faces.find(q => q.key === key);
+  if (f0) f0.pos = { x: nx / L.w, y: ny / L.h };
+}
 function introMoveSelFace(ax, v) {
   if (!introState) return;
   const L = INTRO_LAYOUTS[introState.layout] || INTRO_LAYOUTS.v;
-  const f = introState.faces.find(q => q.key === introState.sel), r = (introState.faceRects || []).find(q => q.key === introState.sel);
-  if (!f || !r) return;
-  const x = ax === 'x' ? v / 100 * (L.w - r.sz) : r.x, y = ax === 'y' ? v / 100 * (L.h - r.sz) : r.y;
-  f.pos = { x: x / L.w, y: y / L.h };
+  const r = (introState.faceRects || []).find(q => q.key === introState.sel);
+  if (!r) return;
+  introSetFacePos(r.key, ax === 'x' ? v / 100 * (L.w - r.sz) : r.x, ax === 'y' ? v / 100 * (L.h - r.sz) : r.y);
   introRenderSoon();
 }
 function introRemoveFace(key) {
@@ -741,7 +769,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, hilite: true, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -814,6 +842,7 @@ function openIntroImage() {
         <div>上下 <input type="range" id="intro-fy" min="0" max="100" step="1" value="20" style="vertical-align:middle;width:60%;"></div>
         <button type="button" class="sec" id="intro-f-same" style="margin:4px 0;">この切り出しを、全部の札にそろえる</button>
           <div style="font-size:.78rem;color:#ffd54a;margin-top:8px;">札を置く場所</div>
+          <label style="display:block;margin:3px 0;font-size:.82rem;"><input type="checkbox" id="intro-fpall"> 札の位置も、全部いっしょに動かす</label>
           <div>左右 <input type="range" id="intro-fpx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
           <div>上下 <input type="range" id="intro-fpy" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
           <button type="button" class="sec" id="intro-f-del">この札を外す</button>
@@ -996,9 +1025,7 @@ function introWire(ov, saved) {
       if (!introState) return;
       const [x, y] = pt(e);
       if (!drag) { cv.style.cursor = hit(x, y) ? 'grab' : ''; return; }
-      const f = introState.faces.find(q2 => q2.key === drag.key), r = (introState.faceRects || []).find(q2 => q2.key === drag.key);
-      if (!f || !r) return;
-      f.pos = { x: Math.max(0, Math.min(cv.width - r.sz, x - drag.dx)) / cv.width, y: Math.max(0, Math.min(cv.height - r.sz, y - drag.dy)) / cv.height };
+      introSetFacePos(drag.key, x - drag.dx, y - drag.dy);
       cv.style.cursor = 'grabbing';
       introRenderSoon();
     });
@@ -1008,9 +1035,11 @@ function introWire(ov, saved) {
   ov.querySelectorAll('.intro-show').forEach(c => c.addEventListener('change', () => { introState.show[c.dataset.k] = !!c.checked; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   q('#intro-save').onclick = () => {
     const cv = q('#intro-canvas');
-    try { introDraw(cv, introState, introGatherData()); } catch (e) { introSetStatus('画像を作れませんでした。（' + (e && e.message ? e.message : e) + '）', true); return; }
+    introState.hilite = false;
+    try { introDraw(cv, introState, introGatherData()); } catch (e) { introState.hilite = true; introSetStatus('画像を作れませんでした。（' + (e && e.message ? e.message : e) + '）', true); return; }
     const nm = (introGatherData().name || 'character').replace(/[\\/:*?"<>|]/g, '_');
-    exportIntroImage(cv, nm + '_紹介.png');
+    const back = () => { if (introState) { introState.hilite = true; introRenderSoon(); } };
+    Promise.resolve(exportIntroImage(cv, nm + '_紹介.png')).then(back, back);
   };
 }
 
