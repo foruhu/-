@@ -391,6 +391,7 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
   const overflow = built.h + PAD * 2 > maxH;
   const ph = Math.min(maxH, Math.round(built.h + PAD * 2));
   const py = H - 40 - ph;
+  if (st.occ) st.occ.push({ x: px, y: py, w: pw, h: ph });
   // 札
   if (st.show.parts) {
     const cw = 300, pad = 18, fz = 27, lh = Math.round(fz * 1.4);
@@ -445,6 +446,7 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
         ncards.push({ lab: p.c.lab, key: p.c.key, side, rows: p.c.rows, x: side === 'L' ? 30 : W - 30 - ncw, y, w: ncw, h: p.h });
       });
     });
+    if (st.occ) ncards.forEach(c => st.occ.push({ x: c.x, y: c.y, w: c.w, h: c.h }));
     // 糸(札の端から、途中でくるんと輪を作って、立ち絵の指す場所まで。先は結び目)
     ctx.save();
     ncards.forEach(c => {
@@ -887,6 +889,95 @@ function introSyncFaceSliders() {
   if (nm && f) nm.textContent = f.label;
 }
 // 札 key を (x, y) へ動かす(画像の座標)。「位置も全部いっしょに」がオンなら、ほかの札も同じだけ動かす
+// 立ち絵が画像のどこにあるか(四角)。立ち絵の描き方(introDrawPortrait)と同じ計算
+function introPortraitRect(W, H, st) {
+  const im = st.pImg; if (!im) return null;
+  const iw = im.naturalWidth, ih = im.naturalHeight, lay = st.layout;
+  const base = lay === 'v' ? Math.min(H * 0.95 / ih, W / iw) : lay === 'b' ? Math.min(H * 0.70 / ih, W * 0.62 / iw) : Math.min(H / ih, W * 0.5 / iw);
+  const s = base * st.ps;
+  const cx = (lay === 'h' ? W * 0.27 : W / 2) + st.px * W;
+  const bottom = (lay === 'b' ? H * 0.78 : H) + st.py * H;
+  return { x: cx - iw * s / 2, y: bottom - ih * s, w: iw * s, h: ih * s };
+}
+// 表情差分の札を、文字・パネル・立ち絵(絵のある所だけ)・ほかの札を避けて、空いている所に自動で並べる。
+// 置けないときは、札を小さくして試す。それでも置けなければ、動かさずに知らせる
+function introAutoPlaceFaces() {
+  const st = introState;
+  if (!st) return;
+  try {
+    if (!st.faces.length) { st.fileError = '先に、表情差分の画像を選んでください'; introRender(); return; }
+    introRender();
+    const L = INTRO_LAYOUTS[st.layout] || INTRO_LAYOUTS.v, W = L.w, H = L.h;
+    const C = 10, GW = Math.ceil(W / C), GH = Math.ceil(H / C), MARGIN = 2;
+    const base = new Uint8Array(GW * GH);
+    const mark = (arr, x, y, w, h, m) => {
+      const x0 = Math.max(0, Math.floor((x - m) / C)), y0 = Math.max(0, Math.floor((y - m) / C));
+      const x1 = Math.min(GW - 1, Math.floor((x + w + m) / C)), y1 = Math.min(GH - 1, Math.floor((y + h + m) / C));
+      for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) arr[gy * GW + gx] = 1;
+    };
+    (st.occ || []).forEach(r => mark(base, r.x, r.y, r.w, r.h, 6));
+    // 立ち絵：絵のある所(透明でない所)だけを避ける。調べられなければ、立ち絵の四角ぜんぶを避ける
+    const pr = introPortraitRect(W, H, st);
+    if (pr) {
+      let done = false;
+      try {
+        const cv = document.createElement('canvas'); cv.width = GW; cv.height = GH;
+        const c = cv.getContext('2d'); c.scale(GW / W, GH / H);
+        introDrawPortrait(c, W, H, Object.assign({}, st, { flip: st.flip }));
+        const d = c.getImageData(0, 0, GW, GH).data;
+        for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+          if (d[(gy * GW + gx) * 4 + 3] > 24) {
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+              const ax = gx + dx, ay = gy + dy;
+              if (ax >= 0 && ay >= 0 && ax < GW && ay < GH) base[ay * GW + ax] = 1;
+            }
+          }
+        }
+        cv.width = 0; cv.height = 0; done = true;
+      } catch (e) { done = false; }
+      if (!done) mark(base, pr.x, pr.y, pr.w, pr.h, 10);
+    }
+    const n = Math.min(st.faces.length, INTRO_FACE_MAX);
+    const sz0 = (st.faceRects && st.faceRects[0]) ? st.faceRects[0].sz : 120;
+    const tryPlace = f => {
+      const s = Math.max(40, Math.round(sz0 * f)), gw = Math.ceil(s / C) + 1;
+      const occ = base.slice(), out = [];
+      for (let i = 0; i < n; i++) {
+        // 合計の表(その中の空きを、すぐ数えられるようにする)
+        const sat = new Int32Array((GW + 1) * (GH + 1));
+        for (let gy = 0; gy < GH; gy++) { let row = 0; for (let gx = 0; gx < GW; gx++) { row += occ[gy * GW + gx]; sat[(gy + 1) * (GW + 1) + gx + 1] = sat[gy * (GW + 1) + gx + 1] + row; } }
+        const sum = (gx, gy) => sat[(gy + gw) * (GW + 1) + gx + gw] - sat[gy * (GW + 1) + gx + gw] - sat[(gy + gw) * (GW + 1) + gx] + sat[gy * (GW + 1) + gx];
+        let best = null;
+        for (let gy = MARGIN; gy + gw <= GH - MARGIN; gy++) for (let gx = MARGIN; gx + gw <= GW - MARGIN; gx++) {
+          if (sum(gx, gy)) continue;
+          const x = gx * C, y = gy * C;
+          let score = Math.min(x, W - x - s) + Math.min(y, H - y - s);        // 画像の隅・端に近いほど良い
+          if (out.length) { const p = out[out.length - 1]; score += 0.8 * Math.hypot(x - p.x, y - p.y); }   // 前の札の近くが良い
+          if (!best || score < best.score) best = { score, x, y, gx, gy };
+        }
+        if (!best) return null;
+        out.push({ x: best.x, y: best.y });
+        mark(occ, best.x, best.y, s, s, 8);
+      }
+      return { s, out };
+    };
+    let res = null, used = 1;
+    for (const f of [1, 0.85, 0.7, 0.6, 0.5]) {
+      if (st.fscale * f < 0.5 - 1e-9 && f !== 1) break;
+      res = tryPlace(f); if (res) { used = f; break; }
+    }
+    if (!res) { st.fileError = '空いている場所が足りません。札を小さくするか、立ち絵の大きさ・位置を変えてください'; introRender(); return; }
+    introPushUndo();
+    if (used !== 1) st.fscale = Math.max(0.5, Math.round(st.fscale * used * 20) / 20);
+    st.faces.slice(0, n).forEach((f, i) => { f.pos = { x: res.out[i].x / W, y: res.out[i].y / H }; });
+    st.fileError = '';
+    introSyncControls(); introRender();
+    introSetStatus(used !== 1 ? '空いている所に並べました（入りきるよう、札を小さくしました）' : '空いている所に並べました。気に入らなければ、「元に戻す」か、ドラッグで動かせます', false);
+  } catch (e) {
+    st.fileError = '自動で並べられませんでした。（' + (e && e.message ? e.message : e) + '）';
+    try { introRender(); } catch (e2) { /* 表示できなくても、続けて使える */ }
+  }
+}
 function introSetFacePos(key, x, y) {
   if (!introState) return;
   const L = INTRO_LAYOUTS[introState.layout] || INTRO_LAYOUTS.v;
@@ -938,6 +1029,8 @@ function introDraw(cv, st, data) {
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d');
   ctx.textBaseline = 'alphabetic';
+  st.occ = [{ x: W - 260, y: H - 34, w: 260, h: 34 }];     // 札を自動で置くときに避ける場所(文字・パネルなど)。描くたびに作り直す
+  if (st.layout !== 'h') { try { st.occ.push({ x: 0, y: 0, w: W, h: 34 + introTitleBlock(ctx, st, data, W - 112, 1).h + 14 }); } catch (e) { st.occ.push({ x: 0, y: 0, w: W, h: 230 }); } }
   introDrawBackground(ctx, W, H, st);
   introDrawPortrait(ctx, W, H, st);
   if (st.layout !== 'v') introDrawFaces(ctx, W, H, st);
@@ -958,6 +1051,7 @@ function introDraw(cv, st, data) {
   const overflow = built.h + PAD * 2 > maxH;
   const ph = Math.min(maxH, Math.round(built.h + PAD * 2));
   const py = vertical ? H - 40 - ph : Math.round((H - ph) / 2);
+  st.occ.push({ x: px, y: py, w: pw, h: ph });
   ctx.save();
   introRoundRect(ctx, px, py, pw, ph, 4);
   ctx.fillStyle = 'rgba(16,10,10,.88)'; ctx.fill();
@@ -1079,6 +1173,7 @@ function openIntroImage() {
       </div>
       <div id="intro-fpos" style="margin-top:8px;font-size:.82rem;">
         <div>差分の札の大きさ <input type="range" id="intro-fs" min="50" max="200" step="5" value="100" style="vertical-align:middle;width:45%;"> <span id="intro-fs-v">100%</span></div>
+        <div style="margin:6px 0;"><button type="button" class="sec" id="intro-f-auto">🧩 空いている所に、自動で並べる</button></div>
         <div style="font-size:.74rem;color:#aaa;margin:4px 0;">下の画像をタップして札を選ぶと(黄色い枠)、プレビューでドラッグするか、下のスライダーで動かせます。</div>
         <div id="intro-fsel" style="display:none;border:1px solid #555;border-radius:8px;padding:6px 8px;margin:6px 0;">
           <div style="font-size:.78rem;color:#ffd54a;">選んでいる札：<span id="intro-fsel-name"></span></div>
@@ -1295,6 +1390,7 @@ function introWire(ov, saved) {
   };
   q('#intro-fs').addEventListener('input', e => { introUndoGesture(); introState.fscale = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
   q('#intro-f-icons').onclick = () => introSaveFaceIcons();
+  q('#intro-f-auto').onclick = () => introAutoPlaceFaces();
   q('#intro-f-same2').onclick = () => q('#intro-f-same').click();
   q('#intro-f-isize').value = String(introState.isize);
   q('#intro-f-ibg').value = introState.ibg;
