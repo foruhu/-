@@ -134,6 +134,24 @@ function exportSheetImage(opts) {
 
 // 作った画像（canvas）をPNGとして保存する（iPhoneは画像を開いて長押しで保存）
 // 画像を保存する。保存の操作を始められたら true、失敗したら false になる Promise を返す(呼び出し側は、待たなくてもよい)
+function showPngSaveOverlay(url) {
+  const old = document.getElementById('png-save-ov'); if (old) old.remove();
+  const ov = document.createElement('div');
+  ov.id = 'png-save-ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:10050;padding:12px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
+  ov.innerHTML = `<div style="max-width:560px;margin:0 auto;color:#eee;">
+    <div style="color:#f0a0a0;font-weight:bold;margin-bottom:6px;">画像ができました</div>
+    <div style="font-size:.85rem;color:#ddd;margin-bottom:8px;">下の画像を<b>長押し</b>して、「写真に追加」を選ぶと保存できます</div>
+    <img id="png-save-img" alt="できた画像" style="width:100%;height:auto;display:block;background:#222;border-radius:6px;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto;">
+    <div id="png-save-err" style="color:#ffcf70;font-size:.8rem;margin-top:6px;"></div>
+    <div style="text-align:right;margin:10px 0 20px;"><button type="button" id="png-save-close">閉じる</button></div></div>`;
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
+  const img = ov.querySelector('#png-save-img');
+  img.onerror = () => { ov.querySelector('#png-save-err').textContent = '画像を表示できませんでした。もう一度「画像にする」を試してください'; };
+  img.src = url;
+  ov.querySelector('#png-save-close').onclick = () => { ov.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+}
+
 function savePngCanvas(cv, fname) {
   return new Promise(resolve => {
     try {
@@ -144,10 +162,9 @@ function savePngCanvas(cv, fname) {
           const ua = navigator.userAgent || '';
           const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
           if (isIOS) {
-            // iOSは直接ダウンロードできないので、画像を開いて長押しで保存してもらう
-            const w = window.open(url, '_blank');
-            if (!w) { alert('画像を開けませんでした。ポップアップを許可してください'); resolve(false); return; }
-            setTimeout(() => alert('画像が開いたら、長押しして「写真に追加」で保存できます'), 300);
+            // iOSは直接ダウンロードできないので、この画面の中に画像を出して、長押しで保存してもらう
+            // (別の窓を開くと、iPhoneが「ポップアップをブロック」と聞いてくるため、使わない)
+            showPngSaveOverlay(url);
           } else {
             const a = document.createElement('a');
             a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();

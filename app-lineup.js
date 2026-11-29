@@ -258,9 +258,7 @@ async function exportLineup() {
     const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     const fname = `立ち絵並べ_${st.items.length}人.png`;
     if (isIOS) {
-      const w = window.open(url, '_blank');
-      if (!w) { URL.revokeObjectURL(url); luSetStatus('画像を開けませんでした。ポップアップを許可してください', true); return; }
-      setTimeout(() => alert('画像が開いたら、長押しして「写真に追加」で保存できます'), 300);
+      showPngSaveOverlay(url);
     } else {
       const a = document.createElement('a');
       a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
