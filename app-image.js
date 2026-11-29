@@ -3,6 +3,7 @@ function exportSheetImage(opts) {
   opts = opts || {};
   const light = opts.theme === 'light', battle = !!opts.battle;
   // 載せる項目(卓まとめ画像から指定できる)。指定が無い項目は、「戦闘用」かどうかで決まる
+  const trim = !!opts.trim;   // 長い文章を途中で省く(卓まとめ画像から指定できる)
   const sh = Object.assign({ appearance: !battle, ps: !battle, hint: true, miren: true, memory: !battle, skills: true, parts: true, memo: !battle }, opts.show || {});
   const d = getFullData();
   const W = 900, PAD = 28, SC = opts.scale || 2, IW = W - PAD * 2;
@@ -32,7 +33,16 @@ function exportSheetImage(opts) {
   function text(s, x, size, color, opt = {}) {
     if (s === '' || s == null) return;
     const font = `${opt.bold ? 'bold ' : ''}${size}px ${F}`;
-    const lines = wrap(s, opt.w || IW - (x - PAD), font);
+    const wd = opt.w || IW - (x - PAD);
+    let lines = wrap(s, wd, font);
+    // 長い文章を省く：指定の行数を超えたら、最後の行を「…」で終わらせる
+    if (opt.maxLines && opt.maxLines > 0 && lines.length > opt.maxLines) {
+      lines = lines.slice(0, opt.maxLines);
+      mctx.font = font;
+      let last = lines[lines.length - 1];
+      while (last.length > 0 && mctx.measureText(last + '…').width > wd) last = last.slice(0, -1);
+      lines[lines.length - 1] = last + '…';
+    }
     lines.forEach(l => {
       ops.push({ t: 'text', s: l, x, y: y + size, font, color, strike: opt.strike });
       y += Math.round(size * 1.45);
@@ -69,7 +79,7 @@ function exportSheetImage(opts) {
     });
   }
   const mem = !sh.memory ? [] : nonEmpty(d.memories.map(memoryToText));
-  if (mem.length) { heading('記憶のカケラ'); mem.forEach(m => text('・' + m, PAD + 6, 14, C.text)); }
+  if (mem.length) { heading('記憶のカケラ'); mem.forEach(m => text('・' + m, PAD + 6, 14, C.text, { maxLines: trim ? 6 : 0 })); }
 
   // スキル
   const sk = d.skills.filter(s => s.name);
@@ -77,7 +87,7 @@ function exportSheetImage(opts) {
     heading('スキル');
     sk.forEach(s => {
       text(`${s.name}${s.tag ? ' [' + s.tag + ']' : ''}   ${[s.timing, s.cost && 'コスト' + s.cost, s.range && '射程' + s.range].filter(Boolean).join(' / ')}`, PAD + 6, 14, s.isUsed ? C.broken : C.text, { bold: true });
-      if (s.memo) text(s.memo, PAD + 22, 12, C.sub);
+      if (s.memo) text(s.memo, PAD + 22, 12, C.sub, { maxLines: trim ? 3 : 0 });
     });
   }
 
@@ -93,11 +103,11 @@ function exportSheetImage(opts) {
       groups[k].forEach(p => {
         const col = p.isBroken ? C.broken : C.text;
         text(`${p.isBroken ? '【損】' : ''}${p.name}${p.type && p.type !== '基本' ? ' (' + p.type + ')' : ''}${p.level && p.level !== '1' ? ' Lv' + p.level : ''}   ${[p.timing, p.cost && 'コスト' + p.cost, p.range && '射程' + p.range].filter(Boolean).join(' / ')}`, PAD + 14, 14, col, { strike: p.isBroken });
-        if (p.memo) text(p.memo, PAD + 30, 12, p.isBroken ? C.broken : C.sub);
+        if (p.memo) text(p.memo, PAD + 30, 12, p.isBroken ? C.broken : C.sub, { maxLines: trim ? 3 : 0 });
       });
     });
   }
-  if (sh.memo && d.freeMemo && d.freeMemo.trim()) { heading('メモ'); text(d.freeMemo, PAD + 6, 13, C.sub); }
+  if (sh.memo && d.freeMemo && d.freeMemo.trim()) { heading('メモ'); text(d.freeMemo, PAD + 6, 13, C.sub, { maxLines: trim ? 6 : 0 }); }
   y += 14;
   text('ドール設計図館', PAD, 11, C.broken);
   const H = y + PAD - 10;
@@ -191,6 +201,7 @@ const GROUP_PRESET_BATTLE = { appearance: false, ps: false, hint: true, miren: t
 const GROUP_PRESET_ALL = { appearance: true, ps: true, hint: true, miren: true, memory: true, skills: true, parts: true, memo: true };
 const GROUP_PREF_KEY = 'necro_group_show';
 const GROUP_COLS_KEY = 'necro_group_cols';
+const GROUP_TRIM_KEY = 'necro_group_trim';
 function openGroupImageOptions() {
   if (document.getElementById('grp-opt-overlay')) return;
   const sheets = getSavedSheets();
@@ -214,6 +225,7 @@ function openGroupImageOptions() {
     <select id="grp-cols" aria-label="列の数"><option value="0">おまかせ（1人：1列／2〜4人：2列／5人以上：3列）</option><option value="1">1列（縦に長く並べる。スマホで文字が読みやすい）</option><option value="2">2列</option><option value="3">3列</option></select>
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">内容（載せる項目を選べます。名前・行動値・強化値はいつも載ります）</div>
     <div style="margin:2px 0 4px;"><button type="button" class="sec" id="grp-preset-battle">戦闘用にする</button> <button type="button" class="sec" id="grp-preset-all">すべてにする</button></div>
+    <label style="display:block;margin:6px 0 2px;"><input type="checkbox" id="grp-trim" checked> 長い文章は、途中で省く（記憶のカケラ・メモ・説明文）</label>
     ${GROUP_SHOW_ITEMS.map(([k, n]) => `<label style="display:inline-block;margin:2px 10px 2px 0;"><input type="checkbox" class="grp-show" data-k="${k}"> ${n}</label>`).join('')}
     <div id="grp-msg" style="color:#ffcf70;font-size:.78rem;min-height:1.2em;margin-top:8px;"></div>
     <div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end;">
@@ -228,6 +240,7 @@ function openGroupImageOptions() {
   try { lastShow = JSON.parse(localStorage.getItem(GROUP_PREF_KEY) || 'null'); } catch (e) { lastShow = null; }
   showSet(lastShow && typeof lastShow === 'object' ? lastShow : GROUP_PRESET_BATTLE);
   try { const sc = ov.querySelector('#grp-cols'); const v = localStorage.getItem(GROUP_COLS_KEY); if (['0', '1', '2', '3'].includes(v)) sc.value = v; } catch (e) { /* なくても使える */ }
+  try { if (localStorage.getItem(GROUP_TRIM_KEY) === '0') ov.querySelector('#grp-trim').checked = false; } catch (e) { /* なくても使える */ }
   ov.querySelector('#grp-preset-battle').onclick = () => showSet(GROUP_PRESET_BATTLE);
   ov.querySelector('#grp-preset-all').onclick = () => showSet(GROUP_PRESET_ALL);
   const upd = () => { const n = ov.querySelectorAll('.grp-chk:checked').length; ov.querySelector('#grp-count').textContent = `（${n}人 選択中）`; };
@@ -248,6 +261,8 @@ function openGroupImageOptions() {
     const show = {};
     ov.querySelectorAll('.grp-show').forEach(c => { show[c.dataset.k] = c.checked; });
     try { localStorage.setItem(GROUP_PREF_KEY, JSON.stringify(show)); } catch (e) { /* 覚えられなくても使える */ }
+    const trim = ov.querySelector('#grp-trim').checked;
+    try { localStorage.setItem(GROUP_TRIM_KEY, trim ? '1' : '0'); } catch (e) { /* 覚えられなくても使える */ }
     const cols = Number(ov.querySelector('#grp-cols').value) || 0;
     try { localStorage.setItem(GROUP_COLS_KEY, String(cols)); } catch (e) { /* 覚えられなくても使える */ }
     const battle = GROUP_SHOW_ITEMS.every(([k]) => !!show[k] === !!GROUP_PRESET_BATTLE[k]);   // 「戦闘用」と同じ選び方なら、ファイル名に「戦闘用」を付ける
@@ -264,7 +279,7 @@ function openGroupImageOptions() {
           try { oth.push({ name: o.name, credit: o.credit || '', img: await introLoadImage(o.src) }); } catch (e3) { skipped.push(o.name); }
         }
         if (skipped.length) ov.querySelector('#grp-msg').textContent = `立ち絵を読み込めなかったので、飛ばしました：${skipped.join('、')}`;
-        okDone = await exportGroupImage(sel, { theme, battle, show, cols, others: oth });
+        okDone = await exportGroupImage(sel, { theme, battle, show, cols, trim, others: oth });
       } catch (e) { okDone = false; }
       // 保存の操作まで済んだときだけ閉じる(失敗したときは、画面を残して理由を出す)
       if (okDone) close(); else { const m = ov.querySelector('#grp-msg'); if (m) m.textContent = '画像を作れませんでした。人数を減らして、もう一度お試しください'; }
@@ -283,7 +298,7 @@ function exportGroupImage(ids, opts) {
       const e = sheets[id];
       if (!e || !e.data) throw new Error('「' + id + '」のデータが見つかりません');
       applyData(JSON.parse(JSON.stringify(e.data)));
-      const r = exportSheetImage({ theme: opts.theme, battle: opts.battle, show: opts.show, scale: 1, returnCanvas: true });
+      const r = exportSheetImage({ theme: opts.theme, battle: opts.battle, show: opts.show, trim: opts.trim, scale: 1, returnCanvas: true });
       if (!r || !r.cv) throw new Error('シートを描けませんでした');
       parts.push(r);
     }
