@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-title" content="ドール設計図館">
 <meta name="application-name" content="ドール設計図館">
 <meta name="theme-color" content="#1c2a63">
-<link rel="stylesheet" href="style.css?v=329">
+<link rel="stylesheet" href="style.css?v=330">
 </head>
 <body>
 
@@ -418,6 +418,9 @@
     <button type="button" class="action-btn c-teal" onclick="openCcfIconMaker()">
       <span class="icon">🎲</span><span>ココフォリア用<br>アイコン調整</span>
     </button>
+    <button type="button" class="action-btn c-blue" onclick="openLineupMaker()">
+      <span class="icon">🧍</span><span>立ち絵並べ<br>（集合絵）</span>
+    </button>
   </div>
 
   <div class="action-btn-row">
@@ -694,6 +697,7 @@
       <li>表情差分の札は、差分の画像をタップして選ぶと(黄色い枠)、プレビューの上でドラッグするか、左右・上下のスライダーで、好きな場所に動かせます。札の大きさも変えられ、「この札を外す」で外せます。「札の位置も、全部いっしょに動かす」にチェックを入れると、全部の札を同じだけ動かせます。「いくつか選んで、まとめて動かす」をオンにして、動かしたい札を何枚かタップ(プレビューの札を触ってもよい)すると、その札たちだけがいっしょに動きます(位置も、顔の切り出しも)。もう一度タップすると、対象から外れます。「元に戻す」で、札の位置・大きさ・顔の切り出し・名前を、1回の操作ずつ戻せます。「前へ」「後ろへ」で、札の並び順を変えられ、「札の下に、名前を載せる」で、各札に短い名前(例:笑顔)を載せられます。札の位置・切り出し・名前は、キャラごとに覚えます(保存してある画像と見本の札だけ。ファイルで選んだ画像は覚えません)。</li>
       <li>「顔のアイコンだけ保存（ココフォリア用）」を押すと、札に出した顔だけを正方形のアイコン(24の倍数・1MB以内)にして、1枚ならPNG、2枚以上ならZIPで保存します。大きさ(240〜720)と、背景(透過／色付き)を選べます。顔の位置をそろえたいときは、「顔の切り出しを、全部そろえる」を使います。ファイル名は、札に名前を付けていればその名前になり、同じ名前が重なったら番号が付きます。iPhoneでは、ZIPは「ファイル」アプリに入ります。ファイルアプリでZIPをタップして開き、できた画像を、ココフォリア側でアップロードしてください。</li>
       <li>「🎲 ココフォリア用アイコン調整」で、立ち絵からコマのアイコン(正方形)を切り出して、画像にして書き出せます。保存してある画像・見本の立ち絵・「ファイルを選ぶ」で選んだ画像(最大8枚)を選び、大きさ・左右・上下を合わせます。差分の画像を何枚か選ぶと、同じ位置・大きさでまとめて切り出し、2枚以上はZIPにまとめて保存します。大きさは24の倍数(240〜720)から選べ、1枚1MBを超えるときは24ずつ小さくして収めます。背景は透過のまま、または色を付けられます。書き出した画像はこのアプリには保存されないので、ココフォリア側でアップロードしてください。iPhoneでは、2枚以上のZIPは「ファイル」アプリに入るので、タップして開いてからアップロードします。</li>
+      <li>「🧍 立ち絵並べ」で、自分の立ち絵を2〜8枚選んで、1枚の画像(PNG)に並べて保存できます(集合絵や、卓の紹介用)。立ち絵は、保存してある画像、見本の立ち絵、「ファイルを選ぶ」で選んだ元の画像から選びます(選んだ画像は、この画面だけで使い、保存はされません)。並べ方は「横一列」「2段」「重ねる（集合絵風）」、型は横長(1600×900)・縦長(1080×1350)・ココフォリア用(24の倍数、1MB以内、高さ720px以下。収まらないときは小さく)から選べます。背景は、見本の色・透過・自分の画像から選べます。立ち絵ごとに、大きさ・左右・上下・左右反転・名前(下に載せる)を調整でき、プレビューの絵をドラッグして動かすこともできます。「前へ」「後ろへ」で並び順を変えられ、「元に戻す」で1回の操作ずつ戻せます。他の人の立ち絵は、並べられません。</li>
       <li>「📚 卓まとめ画像」で、保存済みのキャラクターを2〜8人選んで、1枚の画像(PNG)に並べて保存できます。配色(暗い／白)と内容(戦闘用／すべて)も選べます。今編集している内容は、そのまま残ります。</li>
     </ul>
 
@@ -796,18 +800,19 @@
   </div>
 </div>
 
-<script src="data.js?v=329"></script>
-<script src="app-core.js?v=329"></script>
-<script src="app-parts.js?v=329"></script>
-<script src="app-skills.js?v=329"></script>
-<script src="app-save.js?v=329"></script>
-<script src="app-dict.js?v=329"></script>
-<script src="app-image.js?v=329"></script>
-<script src="app-intro.js?v=329"></script>
-<script src="app-ccficon.js?v=329"></script>
-<script src="app-look.js?v=329"></script>
-<script src="app-sheetprint.js?v=329"></script>
-<script src="app-share.js?v=329"></script>
-<script src="app-main.js?v=329"></script>
+<script src="data.js?v=330"></script>
+<script src="app-core.js?v=330"></script>
+<script src="app-parts.js?v=330"></script>
+<script src="app-skills.js?v=330"></script>
+<script src="app-save.js?v=330"></script>
+<script src="app-dict.js?v=330"></script>
+<script src="app-image.js?v=330"></script>
+<script src="app-intro.js?v=330"></script>
+<script src="app-ccficon.js?v=330"></script>
+<script src="app-lineup.js?v=330"></script>
+<script src="app-look.js?v=330"></script>
+<script src="app-sheetprint.js?v=330"></script>
+<script src="app-share.js?v=330"></script>
+<script src="app-main.js?v=330"></script>
 </body>
 </html>
