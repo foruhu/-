@@ -170,6 +170,7 @@ function savePngCanvas(cv, fname) {
             const a = document.createElement('a');
             a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 5000);
+            if (typeof showToast === 'function') showToast('✔ 保存しました：' + fname);
           }
           resolve(true);
         } catch (err) { alert('画像を保存できませんでした。\n（' + (err && err.message ? err.message : err) + '）'); resolve(false); }

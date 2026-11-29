@@ -182,6 +182,7 @@ function cciDownloadBlob(blob, fname) {
   const a = document.createElement('a');
   a.href = url; a.download = fname;
   document.body.appendChild(a); a.click(); a.remove();
+  if (typeof showToast === 'function') showToast('✔ 保存しました：' + fname);
   setTimeout(() => URL.revokeObjectURL(url), 8000);
 }
 const cciSafeName = s => String(s || '').replace(/[\\/:*?"<>|\r\n]/g, '_').trim() || 'icon';
@@ -231,7 +232,6 @@ async function exportCcfIcons() {
     if (shrunk) msg += `　※1MBに収めるため、${shrunk}枚は小さくしました`;
     if (failed.length) msg += `　※収められなかった画像：${failed.join('、')}`;
     cciSetStatus(msg, failed.length > 0);
-    if (typeof showToast === 'function') showToast('✔ アイコンを書き出しました');
   } catch (e) {
     cciSetStatus('書き出せませんでした。（' + (e && e.message ? e.message : e) + '）', true);
   } finally {

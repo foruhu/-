@@ -18,7 +18,7 @@ function lineupOthersLoad() {
   let a = [];
   try { a = JSON.parse(localStorage.getItem(LU_OTHERS_KEY) || '[]'); } catch (e) { a = []; }
   if (!Array.isArray(a)) return [];
-  return a.filter(x => x && typeof x.id === 'string' && typeof x.name === 'string' && typeof safeImageSrc === 'function' && safeImageSrc(x.src));
+  return a.filter(x => x && typeof x.id === 'string' && typeof x.name === 'string' && typeof safeImageSrc === 'function' && safeImageSrc(x.src)).map(x => Object.assign({}, x, { pinned: x.pinned === true }));
 }
 function lineupOthersSave(list) {
   try { localStorage.setItem(LU_OTHERS_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
@@ -38,7 +38,12 @@ function lineupStoreOthers(data) {
   while (list.some(x => x.name === name2)) name2 = name.slice(0, 17) + '（' + (++k) + '）';
   const credit = typeof data.lineupCredit === 'string' ? data.lineupCredit.slice(0, 40) : '';
   list.push({ id: 'o' + Date.now().toString(36), name: name2, src, credit });
-  while (list.length > LU_OTHERS_MAX) list.shift();
+  // 多すぎるときは、固定していない古いものから消す(固定したものは、残す)
+  while (list.length > LU_OTHERS_MAX) {
+    const k = list.findIndex(x => !x.pinned);
+    if (k < 0 || k === list.length - 1) return `「${name}」さんは、立ち絵を並べることを許可していますが、固定した立ち絵が${LU_OTHERS_MAX}人ぶんあるため、入れられませんでした。立ち絵並べの画面で、固定を外すか、消してから、もう一度開いてください。`;
+    list.splice(k, 1);
+  }
   if (!lineupOthersSave(list)) return `「${name}」さんは、立ち絵を並べることを許可していますが、このブラウザの保存容量が足りず、立ち絵を入れられませんでした。「他の人の立ち絵」を消してから、もう一度開いてください`;
   return `「${name}」さんは、立ち絵を「卓まとめ画像」「立ち絵並べ」に並べることを許可しています。「他の人の立ち絵」に入れました（このシートには入っていません）`;
 }
@@ -118,7 +123,7 @@ function luRemove(i) {
 }
 
 // ---------- 元に戻す ----------
-const luSnap = () => luState.items.map(it => ({ id: it.id, cap: it.cap, credit: it.credit, s: it.s, dx: it.dx, dy: it.dy, flip: it.flip }));
+const luSnap = () => luState.items.map(it => ({ id: it.id, cap: it.cap, credit: it.credit, s: it.s, dx: it.dx, dy: it.dy, flip: it.flip, z: it.z || 0 }));
 function luPushUndo() {
   if (!luState) return;
   luState.undo.push({ order: luState.items.map(it => it.id), snap: luSnap(), all: luState.items.slice() });
@@ -179,7 +184,10 @@ function luDraw(cv, st, W, H, hilite) {
   if (!n) return;
   const cells = luCells(n, W, H, st.arr, st.showCap);
   const fs = Math.max(16, Math.round(H * 0.032));
-  st.items.forEach((it, i) => {
+  // 重なり順：z の小さいものから描く(同じなら、並んでいる順)。並ぶ位置は、変わらない
+  const order = st.items.map((it, i) => i).sort((a, b) => ((st.items[a].z || 0) - (st.items[b].z || 0)) || (a - b));
+  order.forEach(i => {
+    const it = st.items[i];
     const c = cells[i], src = it.canvas;
     if (!src || !src.width) return;
     const availH = c.h - c.capH - (st.showCap ? 8 : 0);
@@ -271,7 +279,7 @@ async function exportLineup() {
       setTimeout(() => URL.revokeObjectURL(url), 8000);
     }
     luSetStatus(`✔ 保存しました（${r.w}×${r.h}px・${Math.round(r.blob.size / 1024)}KB）` + (st.layout === 'cc' && r.w !== LU_LAYOUTS.cc.w ? '　※1MBに収めるため、小さくしました' : ''), false);
-    if (typeof showToast === 'function') showToast('✔ 画像を保存しました');
+    if (!isIOS && typeof showToast === 'function') showToast('✔ 保存しました：' + fname);
   } catch (e) {
     luSetStatus(e && e.message === 'over' ? '1MB以内に収められませんでした。立ち絵の枚数を減らしてください' : '書き出せませんでした。（' + (e && e.message ? e.message : e) + '）', true);
   } finally {
@@ -360,6 +368,7 @@ function openLineupMaker() {
         <input type="text" id="lu-cap" maxlength="20" placeholder="札に載せる名前（20字まで）" style="width:100%;box-sizing:border-box;margin-bottom:6px;">
         <input type="text" id="lu-credit" maxlength="40" placeholder="絵の作者名（任意・名前の下に「絵：○○」と載ります）" style="width:100%;box-sizing:border-box;margin-bottom:6px;">
         <button type="button" class="sec" id="lu-prev">◀ 前へ</button> <button type="button" class="sec" id="lu-next">後ろへ ▶</button> <button type="button" class="sec" id="lu-del">この立ち絵を外す</button>
+        <div style="margin-top:6px;"><button type="button" class="sec" id="lu-front">🔼 いちばん手前に出す</button> <button type="button" class="sec" id="lu-back">🔽 いちばん奥へ回す</button> <span style="font-size:.72rem;color:#888;">（重なったときの前後だけが変わります）</span></div>
       </div>
       <div style="${h}">立ち絵を足す（最大${LU_MAX}枚）</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${saved.map((s, i) => th('u' + i, '保存してある画像' + (i + 1), s)).join('')}
@@ -367,7 +376,9 @@ function openLineupMaker() {
         <input type="file" id="lu-input" accept="image/*" multiple style="display:none;">
       </div>
       ${samples.length ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">見本の立ち絵</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${samples.map((m, i) => th('s' + i, '見本：' + m.name, 'samples/' + m.file + '_s.webp')).join('')}</div>` : ''}
-      ${others.length ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">他の人の立ち絵（相手が許可したもの）　<span id="lu-ousage">使用量：約${Math.round(others.reduce((a, o) => a + o.src.length, 0) / 1024)}KB（このブラウザの保存容量の一部です）</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${others.map(o => th('o' + o.id, '他の人：' + o.name, o.src)).join('')}<select id="lu-odel" aria-label="消す立ち絵"><option value="">消す立ち絵…</option>${others.map(o => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="sec" id="lu-odelbtn">消す</button></div>` : ''}
+      ${others.length ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">他の人の立ち絵（相手が許可したもの）　<span id="lu-ousage">使用量：約${Math.round(others.reduce((a, o) => a + o.src.length, 0) / 1024)}KB（このブラウザの保存容量の一部です）</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${others.map(o => th('o' + o.id, '他の人：' + o.name, o.src)).join('')}<select id="lu-odel" aria-label="消す立ち絵"><option value="">消す立ち絵…</option>${others.map(o => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="sec" id="lu-odelbtn">消す</button></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;"><select id="lu-opin" aria-label="固定する立ち絵">${others.map(o => `<option value="${escapeHtml(o.id)}">${o.pinned ? '📌 ' : ''}${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="sec" id="lu-opinbtn" style="white-space:nowrap;">固定する／外す</button><button type="button" class="sec" id="lu-oclear" style="white-space:nowrap;">固定していないものを、全部消す</button></div>
+      <div style="font-size:.72rem;color:#888;margin-top:2px;">📌 固定した立ち絵は、他の人の立ち絵が増えても、自動では消えません（8人まで残ります）</div>` : ''}
       <div style="${h}">型</div>
       ${Object.entries(LU_LAYOUTS).map(([k, v]) => `<label style="${lab}"><input type="radio" name="lu-layout" value="${k}"> ${v.name}</label>`).join('')}
       <div style="${h}">並べ方</div>
@@ -419,6 +430,28 @@ function luWire(ov, saved, samples, others) {
     const us = q('#lu-ousage'); if (us) us.textContent = `使用量：約${Math.round(lineupOthersLoad().reduce((a, x) => a + x.src.length, 0) / 1024)}KB（このブラウザの保存容量の一部です）`;
     luSetStatus(`「${o.name}」の立ち絵を消しました`, false);
   };
+  const opb = q('#lu-opinbtn');
+  if (opb) opb.onclick = () => {
+    const id = q('#lu-opin').value, list = lineupOthersLoad(), o = list.find(x => x.id === id);
+    if (!o) { luSetStatus('固定する立ち絵を選んでください', true); return; }
+    o.pinned = !o.pinned;
+    if (!lineupOthersSave(list)) { luSetStatus('保存できませんでした。このブラウザの保存容量がいっぱいかもしれません', true); return; }
+    const opt = q('#lu-opin').querySelector(`option[value="${id}"]`); if (opt) opt.textContent = (o.pinned ? '📌 ' : '') + o.name;
+    luSetStatus(o.pinned ? `「${o.name}」を固定しました` : `「${o.name}」の固定を外しました`, false);
+  };
+  const ocl = q('#lu-oclear');
+  if (ocl) ocl.onclick = () => {
+    const list = lineupOthersLoad(), rm = list.filter(x => !x.pinned);
+    if (!rm.length) { luSetStatus('消せるもの（固定していないもの）は、ありません', true); return; }
+    if (!confirm(`固定していない他の人の立ち絵${rm.length}人ぶんを、このブラウザから消します。\n（相手の共有URLをもう一度開けば、また入ります）`)) return;
+    if (!lineupOthersSave(list.filter(x => x.pinned))) { luSetStatus('消せませんでした', true); return; }
+    rm.forEach(o => {
+      ov.querySelectorAll('.lu-cand').forEach(b => { if (b.dataset.key === 'o' + o.id) b.remove(); });
+      ['#lu-odel', '#lu-opin'].forEach(sel => { const op = q(sel) && q(sel).querySelector(`option[value="${o.id}"]`); if (op) op.remove(); });
+    });
+    const us = q('#lu-ousage'); if (us) us.textContent = `使用量：約${Math.round(lineupOthersLoad().reduce((a, x) => a + x.src.length, 0) / 1024)}KB（このブラウザの保存容量の一部です）`;
+    luSetStatus(`${rm.length}人ぶんの立ち絵を消しました`, false);
+  };
   // スライダーは、1回の操作ごとに「元に戻す」に積む
   let gesture = false;
   const slider = (sel, apply) => {
@@ -437,6 +470,15 @@ function luWire(ov, saved, samples, others) {
   q('#lu-prev').onclick = () => move(-1);
   q('#lu-next').onclick = () => move(1);
   q('#lu-del').onclick = () => luRemove(st.sel);
+  const zmove = dir => {
+    const it = st.items[st.sel]; if (!it) return;
+    luPushUndo();
+    const zs = st.items.map(x => x.z || 0);
+    it.z = dir > 0 ? Math.max(...zs) + 1 : Math.min(...zs) - 1;
+    luSync(); luRender();
+  };
+  q('#lu-front').onclick = () => zmove(1);
+  q('#lu-back').onclick = () => zmove(-1);
   ov.querySelectorAll('input[name="lu-layout"]').forEach(r => r.onchange = () => { st.layout = r.value; luSavePrefs(); luSync(); luRender(); });
   ov.querySelectorAll('input[name="lu-arr"]').forEach(r => r.onchange = () => { st.arr = r.value; luSavePrefs(); luSync(); luRender(); });
   q('#lu-showcap').onchange = e => { st.showCap = e.target.checked; luSavePrefs(); luRender(); };

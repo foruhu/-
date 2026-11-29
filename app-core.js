@@ -910,3 +910,41 @@ function lockOverlayForKeyboard(ov) {
   const mo = new MutationObserver(() => { if (!ov.isConnected) { mo.disconnect(); unlock(); } });
   mo.observe(body, { childList: true });
 }
+
+// ---------- 想定外のエラーが起きたときに、画面の下に「コード」を出す(報告しやすくする。シートの中身は含めない) ----------
+(function () {
+  const seen = {};
+  window._necroErrors = [];
+  const codeOf = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return 'E-' + h.toString(36).toUpperCase().padStart(5, '0').slice(-5); };
+  function verOf() { try { const m = /app-core\.js\?v=(\d+)/.exec(Array.from(document.scripts).map(s => s.src).join(' ')); return m ? m[1] : '?'; } catch (e) { return '?'; } }
+  function report(msg, src, line) {
+    try {
+      msg = String(msg || '');
+      if (!msg || /^Script error\.?$/.test(msg) || /ResizeObserver loop/.test(msg)) return;       // 拡張機能などの、こちらの責任ではないもの
+      const where = (src ? String(src).split('/').pop().split('?')[0] : '') + (line ? ':' + line : '');
+      const code = codeOf(msg + '|' + where);
+      const info = { code, msg: msg.slice(0, 200), where, at: new Date().toISOString() };
+      window._necroErrors.push(info); if (window._necroErrors.length > 20) window._necroErrors.shift();
+      if (seen[code]) return; seen[code] = true;
+      if (document.getElementById('necro-err-banner')) return;
+      const b = document.createElement('div');
+      b.id = 'necro-err-banner';
+      b.setAttribute('role', 'alert');
+      b.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:100001;background:#3a1010;color:#fff;border:1.5px solid #c0392b;border-radius:8px;padding:8px 10px;font-size:.8rem;line-height:1.5;display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
+      b.innerHTML = '<span style="flex:1 1 200px;">うまく動かなかったところがあります（コード：<b></b>）。続けて使えることが多いですが、困ったときは、このコードを教えてください。</span>';
+      b.querySelector('b').textContent = code;
+      const text = `コード：${code}\n内容：${info.msg}\n場所：${where}\nバージョン：${verOf()}\n時刻：${info.at}\n端末：${navigator.userAgent}`;
+      const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'sec'; copy.textContent = 'エラー情報をコピー';
+      copy.onclick = () => {
+        const done = () => { copy.textContent = 'コピーしました'; };
+        try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, () => { if (typeof showCopyDialog === 'function') showCopyDialog('下の文字を、コピーして送ってください。', text); }); return; } } catch (e) { /* 次の方法へ */ }
+        if (typeof showCopyDialog === 'function') showCopyDialog('下の文字を、コピーして送ってください。', text);
+      };
+      const close = document.createElement('button'); close.type = 'button'; close.className = 'sec'; close.textContent = '閉じる'; close.onclick = () => b.remove();
+      b.appendChild(copy); b.appendChild(close);
+      document.body.appendChild(b);
+    } catch (e) { /* エラーの表示で、さらにエラーにならないようにする */ }
+  }
+  window.addEventListener('error', e => report(e && e.message, e && e.filename, e && e.lineno));
+  window.addEventListener('unhandledrejection', e => { const r = e && e.reason; report(r && r.message ? r.message : r, 'promise', 0); });
+})();

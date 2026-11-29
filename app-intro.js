@@ -928,7 +928,6 @@ async function introSaveAllLayouts() {
     if (!files.length) { introSetStatus('どの型も書き出せませんでした', true); return; }
     cciDownloadBlob(cciMakeZip(files), `${nm}_紹介_全型.zip`);
     introSetStatus(`✔ ${files.length}枚をZIPにして書き出しました` + (failed.length ? `　※書き出せなかった型：${failed.join('、')}` : ''), failed.length > 0);
-    if (typeof showToast === 'function') showToast('✔ 3つの型を書き出しました');
   } catch (e) {
     introSetStatus('書き出せませんでした。（' + (e && e.message ? e.message : e) + '）', true);
   } finally {
@@ -1246,7 +1245,11 @@ function introRender() {
   const cv = document.getElementById('intro-canvas');
   if (!cv || !introState) return;
   try {
-    const r = introDraw(cv, introState, introGatherData());
+    // スライダーやドラッグで続けて描き直すとき(introRenderSoon)は、直前に集めたシートの内容を使い回して、計算を減らす。それ以外の描き直しと、保存のときは、集め直す
+    const reuse = introState._useCache && introState._dc;
+    introState._useCache = false;
+    if (!reuse) introState._dc = introGatherData();
+    const r = introDraw(cv, introState, introState._dc);
     introSaveFaceSettingsSoon();
     if (!window._introDrag) introSyncFaceSliders();
     if (introState.fileError) introSetStatus(introState.fileError, true);
@@ -1257,6 +1260,7 @@ function introRender() {
   }
 }
 function introRenderSoon() {
+  if (introState) introState._useCache = true;
   if (introRenderQueued) return;
   introRenderQueued = true;
   requestAnimationFrame(() => { introRenderQueued = false; introRender(); });
@@ -1676,7 +1680,7 @@ function introBigView() {
 // 作った紹介画像を保存する（利用回数の集計は、この名前で数える）
 function exportIntroImage(cv, fname) {
   return savePngCanvas(cv, fname).then(ok => {
-    if (ok) { if (typeof showToast === 'function') showToast('✔ 画像を保存しました'); } else introSetStatus('保存できませんでした。もう一度お試しください', true);
+    if (!ok) introSetStatus('保存できませんでした。もう一度お試しください', true);
     return ok;
   });
 }
