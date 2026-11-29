@@ -238,7 +238,7 @@ function openGroupImageOptions() {
         for (const c of Array.from(ov.querySelectorAll('.grp-oth:checked'))) {
           const o = others.find(x => x.id === c.value);
           if (!o) continue;
-          try { oth.push({ name: o.name, img: await introLoadImage(o.src) }); } catch (e3) { skipped.push(o.name); }
+          try { oth.push({ name: o.name, credit: o.credit || '', img: await introLoadImage(o.src) }); } catch (e3) { skipped.push(o.name); }
         }
         if (skipped.length) ov.querySelector('#grp-msg').textContent = `立ち絵を読み込めなかったので、飛ばしました：${skipped.join('、')}`;
         okDone = await exportGroupImage(sel, { theme, battle, others: oth });
@@ -282,7 +282,7 @@ function exportGroupImage(ids, opts) {
     for (let r = 0; r < rows; r++) rowH.push(Math.max(...parts.slice(r * cols, r * cols + cols).map(p => p.cv.height)));
     const TW = cols * cw + (cols + 1) * gap;
     const oth = Array.isArray(opts.others) ? opts.others.slice(0, 8) : [];
-    const SH = oth.length ? 420 : 0;                      // 他の人の立ち絵を並べる帯の高さ
+    const SH = oth.length ? (oth.some(o => o.credit) ? 446 : 420) : 0;                      // 他の人の立ち絵を並べる帯の高さ
     const TH = rowH.reduce((a, b) => a + b, 0) + (rows + 1) * gap + (SH ? SH + gap : 0);
     // ブラウザのキャンバスの上限を超えないよう、大きすぎるときは縮める
     const k = Math.min(1, 16000 / TH, 16000 / TW, Math.sqrt(16000000 / (TW * TH)));
@@ -295,7 +295,7 @@ function exportGroupImage(ids, opts) {
     let y = gap;
     if (SH) {
       // 他の人の立ち絵の帯：足元をそろえて横に並べ、下に名前を付ける
-      const cellW = (TW - (oth.length + 1) * gap) / oth.length, capH = 34, areaH = SH - capH;
+      const cellW = (TW - (oth.length + 1) * gap) / oth.length, capH = 34, areaH = 386;
       oth.forEach((o, i) => {
         const im = o.img, sc = Math.min(cellW / im.naturalWidth, areaH / im.naturalHeight);
         const dw = im.naturalWidth * sc, dh = im.naturalHeight * sc, cx = gap + i * (cellW + gap) + cellW / 2;
@@ -304,6 +304,11 @@ function exportGroupImage(ids, opts) {
         ctx.font = `bold ${Math.round(22 * k)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         let t = String(o.name || ''); while (t.length > 1 && ctx.measureText(t).width > cellW * k) t = t.slice(0, -1);
         ctx.fillText(t, cx * k, (y + areaH + capH / 2) * k);
+        if (o.credit) {
+          ctx.font = `${Math.round(15 * k)}px sans-serif`; ctx.globalAlpha = 0.8;
+          let t2 = '絵：' + o.credit; while (t2.length > 3 && ctx.measureText(t2).width > cellW * k) t2 = t2.slice(0, -1);
+          ctx.fillText(t2, cx * k, (y + areaH + capH + 12) * k); ctx.globalAlpha = 1;
+        }
       });
       ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
       y += SH + gap;

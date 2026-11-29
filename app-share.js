@@ -452,11 +452,11 @@ async function exportShareURL() {
     try {
       encodedPlain = await encodeShareString(JSON.stringify(data));
       const p = await lineupBuildPortrait();
-      if (p) { data.lineupAllow = true; data.lineupPortrait = p; }
+      if (p) { data.lineupAllow = true; data.lineupPortrait = p; if (window._shareLineupCredit) data.lineupCredit = window._shareLineupCredit; }
       else { alert('立ち絵が保存されていないので、許可つきにはできません。立ち絵なしで共有します'); encodedPlain = null; }
     } catch (err) {
       alert('立ち絵を共有に入れられませんでした。立ち絵なしで共有します。\n（' + (err && err.message ? err.message : err) + '）');
-      delete data.lineupAllow; delete data.lineupPortrait; encodedPlain = null;
+      delete data.lineupAllow; delete data.lineupPortrait; delete data.lineupCredit; encodedPlain = null;
     }
   }
   const json = JSON.stringify(data);
@@ -474,7 +474,7 @@ async function exportShareURL() {
   } else {
     try {
       const token = await saveCharacterToSupabase(encoded, false);
-      recordShare(token, data.name, false);
+      recordShare(token, data.name, false, !!data.lineupAllow);
       url = location.origin + location.pathname + '#tok=' + token;
     } catch (err) {
       if (!confirm('サーバーに保存できませんでした。\n（' + (err && err.message ? err.message : err) + '）\n\n代わりに、保存しない長いURLで作りますか？' + (encodedPlain ? '\n※立ち絵の許可は、長いURLには付けられません' : ''))) return;
@@ -1397,10 +1397,10 @@ function exportChatPalette() {
 const SHARES_KEY = 'necro_shares';
 function getShares() { try { const a = JSON.parse(localStorage.getItem(SHARES_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function setShares(a) { try { localStorage.setItem(SHARES_KEY, JSON.stringify(a)); } catch (e) {} }
-function recordShare(token, name, viewOnly) {
+function recordShare(token, name, viewOnly, lineup) {
   try {
     const a = getShares().filter(x => x.token !== token);
-    a.unshift({ token, name: name || '(無名)', viewOnly: !!viewOnly, createdAt: new Date().toISOString() });
+    a.unshift({ token, name: name || '(無名)', viewOnly: !!viewOnly, lineup: !!lineup, createdAt: new Date().toISOString() });
     setShares(a.slice(0, 100));
     renderShareList();
   } catch (e) {}
@@ -1422,12 +1422,16 @@ function confirmIssueShare(isView) {
         <b>サーバーに保存する（短いURL）</b><br><span style="font-size:.78rem;">データを外部サーバーに保存します。作ったURLは取り消せません。一覧に控えが残ります。</span></button>
       <button type="button" data-k="inline" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">
         <b>サーバーに保存しない（長いURL）</b><br><span style="font-size:.78rem;">データはURLの中に入れるだけで、どこにも保存しません。URLが数千文字になり、SNSなどに貼ると途中で切れて開けないことがあります。${isView ? 'サムネイル画像は含みません。' : ''}</span></button>
-      ${isView ? '' : `<label style="display:block;margin:0 0 8px;padding:8px;border:1px dashed #b04040;border-radius:8px;font-size:.78rem;"><input type="checkbox" id="share-allow"> <b>立ち絵を、相手の「卓まとめ画像」「立ち絵並べ」に並べることを許可する</b><br>「サーバーに保存する」を選んだときだけ有効です。入るのは、いまのキャラの1枚目の立ち絵(小さく縮めたもの)です。許可は取り消せず、受け取った人は、絵を取り出せてしまいます。自分で描いた絵、または使ってよい絵だけにしてください。</label>`}
+      ${isView ? '' : `<label style="display:block;margin:0 0 8px;padding:8px;border:1px dashed #b04040;border-radius:8px;font-size:.78rem;"><input type="checkbox" id="share-allow"> <b>立ち絵を、相手の「卓まとめ画像」「立ち絵並べ」に並べることを許可する</b><br>「サーバーに保存する」を選んだときだけ有効です。入るのは、いまのキャラの1枚目の立ち絵(小さく縮めたもの)です。許可は取り消せず、受け取った人は、絵を取り出せてしまいます。自分で描いた絵、または使ってよい絵だけにしてください。</label>
+      <div id="share-allow-box" style="display:none;margin:-4px 0 8px;padding:8px;border:1px solid #b04040;border-radius:8px;font-size:.78rem;background:#fff3f3;"><b style="color:#a02020;">⚠ 許可は取り消せません。</b> 受け取った人は、この絵を取り出せます。<br><label>絵の作者名（任意・40字まで）<input type="text" id="share-credit" maxlength="40" placeholder="例：〇〇さん" style="width:100%;box-sizing:border-box;margin-top:3px;"></label></div>`}
       <button type="button" data-k="" style="display:block;width:100%;padding:8px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#444;">やめる</button>`;
     ov.appendChild(box); document.body.appendChild(ov);
+    const allowEl = box.querySelector('#share-allow');
+    if (allowEl) allowEl.addEventListener('change', () => { box.querySelector('#share-allow-box').style.display = allowEl.checked ? '' : 'none'; });
     box.addEventListener('click', e => {
       const b = e.target.closest('button[data-k]'); if (!b) return;
       window._shareAllowLineup = !isView && b.dataset.k === 'server' && !!(box.querySelector('#share-allow') && box.querySelector('#share-allow').checked);
+      window._shareLineupCredit = (box.querySelector('#share-credit') ? box.querySelector('#share-credit').value : '').trim().slice(0, 40);
       ov.remove(); resolve(b.dataset.k || null);
     });
   });
@@ -1441,7 +1445,7 @@ function renderShareList() {
   box.innerHTML = a.map(x => {
     const d = new Date(x.createdAt); const ds = isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     return `<div class="share-row">
-      <div class="share-info"><b>${escapeHtml(x.name)}</b><span>${x.viewOnly ? '閲覧用' : '編集可'} ・ ${ds}</span></div>
+      <div class="share-info"><b>${escapeHtml(x.name)}</b><span>${x.viewOnly ? '閲覧用' : '編集可'}${x.lineup ? ' ・ 🧍立ち絵の許可つき' : ''} ・ ${ds}</span></div>
       <div class="share-btns">
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="copyShareURL(this.dataset.token)">コピー</button>
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="removeShareRecord(this.dataset.token)">控えを消す</button>

@@ -31,7 +31,8 @@ function lineupStoreOthers(data) {
   if (!src || src.length > 500000) return '';
   const name = String(data.name || '(無名)').slice(0, 20);
   let list = lineupOthersLoad().filter(x => x.name !== name);     // 同じ名前は、新しいほうに入れ替える
-  list.push({ id: 'o' + Date.now().toString(36), name, src });
+  const credit = typeof data.lineupCredit === 'string' ? data.lineupCredit.slice(0, 40) : '';
+  list.push({ id: 'o' + Date.now().toString(36), name, src, credit });
   while (list.length > LU_OTHERS_MAX) list.shift();
   if (!lineupOthersSave(list)) return `「${name}」さんは、立ち絵を並べることを許可していますが、このブラウザの保存容量が足りず、立ち絵を入れられませんでした。「他の人の立ち絵」を消してから、もう一度開いてください`;
   return `「${name}」さんは、立ち絵を「卓まとめ画像」「立ち絵並べ」に並べることを許可しています。「他の人の立ち絵」に入れました（このシートには入っていません）`;
@@ -84,7 +85,7 @@ function luShrink(img) {
   const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, cv.width, cv.height);
   return cv;
 }
-async function luAdd(key, label, src) {
+async function luAdd(key, label, src, credit) {
   if (!luState) return;
   if (luState.items.length >= LU_MAX) { luSetStatus(`並べられるのは${LU_MAX}枚までです`, true); return; }
   try {
@@ -92,7 +93,7 @@ async function luAdd(key, label, src) {
     if (!luState) return;
     if (luState.items.length >= LU_MAX) { cv.width = 0; cv.height = 0; luSetStatus(`並べられるのは${LU_MAX}枚までです`, true); return; }
     luPushUndo();
-    luState.items.push({ id: ++luSeq, key, label, canvas: cv, cap: label, s: 1, dx: 0, dy: 0, flip: false });
+    luState.items.push({ id: ++luSeq, key, label, canvas: cv, cap: label, credit: credit || '', s: 1, dx: 0, dy: 0, flip: false });
     luState.sel = luState.items.length - 1;
     luSetStatus('', false);
   } catch (e) {
@@ -111,7 +112,7 @@ function luRemove(i) {
 }
 
 // ---------- 元に戻す ----------
-const luSnap = () => luState.items.map(it => ({ id: it.id, cap: it.cap, s: it.s, dx: it.dx, dy: it.dy, flip: it.flip }));
+const luSnap = () => luState.items.map(it => ({ id: it.id, cap: it.cap, credit: it.credit, s: it.s, dx: it.dx, dy: it.dy, flip: it.flip }));
 function luPushUndo() {
   if (!luState) return;
   luState.undo.push({ order: luState.items.map(it => it.id), snap: luSnap(), all: luState.items.slice() });
@@ -128,7 +129,7 @@ function luUndo() {
 // ---------- 描画 ----------
 // 各立ち絵を置く枠(x,y,w,h)を、並べ方ごとに決める。枠の下の線(baseline)に足元を合わせる
 function luCells(n, W, H, arr, cap) {
-  const m = Math.round(Math.min(W, H) * 0.045), capH = cap ? Math.round(H * 0.07) : 0, gap = Math.round(W * 0.012);
+  const m = Math.round(Math.min(W, H) * 0.045), capH = cap ? Math.round(H * 0.1) : 0, gap = Math.round(W * 0.012);
   const cells = [];
   if (arr === 'two' && n > 1) {
     const cols = Math.ceil(n / 2), rows = 2;
@@ -187,6 +188,14 @@ function luDraw(cv, st, W, H, hilite) {
     ctx.restore();
     st.rects.push({ i, x, y, w: dw, h: dh });
     if (st.showCap && it.cap) luDrawCaption(ctx, it.cap, c.x + c.w / 2, c.y + availH + 6 + Math.max(0, it.dy * H), c.w + (c.pile ? 0 : 0), fs);
+    if (st.showCap && it.credit) {
+      ctx.save();
+      ctx.font = `${Math.max(12, Math.round(fs * 0.62))}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillStyle = 'rgba(240,232,216,.85)'; ctx.shadowColor = 'rgba(0,0,0,.9)'; ctx.shadowBlur = 4;
+      let t = '絵：' + it.credit; while (t.length > 3 && ctx.measureText(t).width > c.w) t = t.slice(0, -1);
+      ctx.fillText(t, c.x + c.w / 2, c.y + availH + 6 + Math.max(0, it.dy * H) + fs + 18);
+      ctx.restore();
+    }
     if (hilite && i === st.sel) {
       ctx.save();
       ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = Math.max(3, W / 300); ctx.setLineDash([12, 8]);
@@ -202,7 +211,9 @@ function luRender() {
     const L = LU_LAYOUTS[luState.layout];
     luDraw(cv, luState, L.w, L.h, true);
     const info = document.getElementById('lu-info');
-    if (info) info.textContent = `${L.w}×${L.h}px` + (luState.items.length ? `　立ち絵：${luState.items.length}枚` : '');
+    const n = luState.items.length;
+    const lim = { cc: 5, h: 6, v: 4 }[luState.layout];
+    if (info) info.textContent = `${L.w}×${L.h}px` + (n ? `　立ち絵：${n}枚` : '') + ((luState.arr === 'row' && n > lim) ? `　※${L.name.replace(/（.*/, '')}の横一列は、${lim + 1}枚以上だと1枚が小さくなります。「2段」か「重ねる」がおすすめです` : '');
   } catch (e) {
     luSetStatus('プレビューを作れませんでした。（' + (e && e.message ? e.message : e) + '）', true);
   }
@@ -302,6 +313,7 @@ function luSync() {
     set('#lu-s', Math.round(it.s * 100)); set('#lu-dx', Math.round(it.dx * 100)); set('#lu-dy', Math.round(it.dy * 100));
     ov.querySelector('#lu-flip').checked = !!it.flip;
     const cap = ov.querySelector('#lu-cap'); if (document.activeElement !== cap) cap.value = it.cap || '';
+    const cr = ov.querySelector('#lu-credit'); if (document.activeElement !== cr) cr.value = it.credit || '';
     ov.querySelector('#lu-sv').textContent = Math.round(it.s * 100) + '%';
   }
   ov.querySelector('#lu-undo').disabled = !st.undo.length;
@@ -342,6 +354,7 @@ function openLineupMaker() {
         <div style="${h}">上下</div><input type="range" id="lu-dy" min="-50" max="50" value="0" style="width:100%;">
         <label style="display:block;margin:6px 0;"><input type="checkbox" id="lu-flip"> 左右反転</label>
         <input type="text" id="lu-cap" maxlength="20" placeholder="札に載せる名前（20字まで）" style="width:100%;box-sizing:border-box;margin-bottom:6px;">
+        <input type="text" id="lu-credit" maxlength="40" placeholder="絵の作者名（任意・名前の下に「絵：○○」と載ります）" style="width:100%;box-sizing:border-box;margin-bottom:6px;">
         <button type="button" class="sec" id="lu-prev">◀ 前へ</button> <button type="button" class="sec" id="lu-next">後ろへ ▶</button> <button type="button" class="sec" id="lu-del">この立ち絵を外す</button>
       </div>
       <div style="${h}">立ち絵を足す（最大${LU_MAX}枚）</div>
@@ -350,7 +363,7 @@ function openLineupMaker() {
         <input type="file" id="lu-input" accept="image/*" multiple style="display:none;">
       </div>
       ${samples.length ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">見本の立ち絵</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${samples.map((m, i) => th('s' + i, '見本：' + m.name, 'samples/' + m.file + '_s.webp')).join('')}</div>` : ''}
-      ${others.length ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">他の人の立ち絵（相手が許可したもの）</div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${others.map(o => th('o' + o.id, '他の人：' + o.name, o.src)).join('')}<select id="lu-odel" aria-label="消す立ち絵"><option value="">消す立ち絵…</option>${others.map(o => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="sec" id="lu-odelbtn">消す</button></div>` : ''}
+      ${others.length ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">他の人の立ち絵（相手が許可したもの）　<span id="lu-ousage">使用量：約${Math.round(others.reduce((a, o) => a + o.src.length, 0) / 1024)}KB（このブラウザの保存容量の一部です）</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${others.map(o => th('o' + o.id, '他の人：' + o.name, o.src)).join('')}<select id="lu-odel" aria-label="消す立ち絵"><option value="">消す立ち絵…</option>${others.map(o => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="sec" id="lu-odelbtn">消す</button></div>` : ''}
       <div style="${h}">型</div>
       ${Object.entries(LU_LAYOUTS).map(([k, v]) => `<label style="${lab}"><input type="radio" name="lu-layout" value="${k}"> ${v.name}</label>`).join('')}
       <div style="${h}">並べ方</div>
@@ -386,7 +399,7 @@ function luWire(ov, saved, samples, others) {
   ov.querySelectorAll('.lu-cand').forEach(b => b.onclick = () => {
     const key = b.dataset.key;
     if (st.items.some(x => x.key === key)) { luSetStatus('その立ち絵は、もう並べています。外すときは「この立ち絵を外す」を押してください', true); return; }
-    if (key[0] === 'o') { const o = others.find(x => 'o' + x.id === key); if (o) luAdd(key, o.name, o.src); else luSetStatus('その立ち絵は見つかりませんでした', true); return; }
+    if (key[0] === 'o') { const o = others.find(x => 'o' + x.id === key); if (o) luAdd(key, o.name, o.src, o.credit); else luSetStatus('その立ち絵は見つかりませんでした', true); return; }
     if (key[0] === 'u') luAdd(key, '立ち絵' + (Number(key.slice(1)) + 1), saved[Number(key.slice(1))]);
     else luAdd(key, samples[Number(key.slice(1))].name, 'samples/' + samples[Number(key.slice(1))].file + '.webp');
   });
@@ -399,6 +412,7 @@ function luWire(ov, saved, samples, others) {
     lineupOthersRemove(id);
     ov.querySelectorAll('.lu-cand').forEach(b => { if (b.dataset.key === 'o' + id) b.remove(); });
     const opt = q('#lu-odel').querySelector(`option[value="${id}"]`); if (opt) opt.remove();
+    const us = q('#lu-ousage'); if (us) us.textContent = `使用量：約${Math.round(lineupOthersLoad().reduce((a, x) => a + x.src.length, 0) / 1024)}KB（このブラウザの保存容量の一部です）`;
     luSetStatus(`「${o.name}」の立ち絵を消しました`, false);
   };
   // スライダーは、1回の操作ごとに「元に戻す」に積む
@@ -413,6 +427,8 @@ function luWire(ov, saved, samples, others) {
   q('#lu-flip').onchange = e => { const it = cur(); if (!it) return; luPushUndo(); it.flip = e.target.checked; luSync(); luRender(); };
   q('#lu-cap').addEventListener('input', e => { const it = cur(); if (!it) return; if (!gesture) { luPushUndo(); gesture = true; } it.cap = e.target.value.slice(0, 20); luRenderSoon(); luSync(); });
   q('#lu-cap').addEventListener('change', () => { gesture = false; });
+  q('#lu-credit').addEventListener('input', e => { const it = cur(); if (!it) return; if (!gesture) { luPushUndo(); gesture = true; } it.credit = e.target.value.slice(0, 40); luRenderSoon(); });
+  q('#lu-credit').addEventListener('change', () => { gesture = false; });
   const move = d => { const i = st.sel, j = i + d; if (!st.items[i] || j < 0 || j >= st.items.length) return; luPushUndo(); [st.items[i], st.items[j]] = [st.items[j], st.items[i]]; st.sel = j; luSync(); luRender(); };
   q('#lu-prev').onclick = () => move(-1);
   q('#lu-next').onclick = () => move(1);
