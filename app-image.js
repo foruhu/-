@@ -179,7 +179,7 @@ function openImageOptions() {
       <button type="button" class="sec" id="img-opt-cancel">やめる</button>
       <button type="button" id="img-opt-ok">保存する</button>
     </div></div>`;
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const close = () => ov.remove();
   ov.addEventListener('click', e => { if (e.target === ov) close(); });
   document.getElementById('img-opt-cancel').onclick = close;
@@ -218,7 +218,7 @@ function openGroupImageOptions() {
     <div style="font-size:.78rem;color:#aaa;margin-bottom:6px;">1枚に並べるキャラクターを選んでください（2〜${GROUP_IMG_MAX}人）。<span id="grp-count"></span></div>
     <div id="grp-list" style="max-height:36vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${list || '<div style="color:#888;font-size:.78rem;">保存済みのキャラクターはありません。下の欄で、他の人の共有を足せます</div>'}</div>
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人のシートを足す（共有URL・閲覧用URL・共有コードを貼る。何人ぶんでも、1行ずつ貼れます）</div>
-    <textarea id="grp-paste" rows="3" enterkeyhint="enter" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…#tok=…（改行で区切って、まとめて貼れます）" style="width:100%;box-sizing:border-box;"></textarea>
+    <textarea id="grp-paste" rows="3" enterkeyhint="enter" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…#tok=…（改行で区切って、まとめて貼れます）" style="width:100%;box-sizing:border-box;font-size:16px;"></textarea>
     <div style="margin-top:6px;"><button type="button" class="sec" id="grp-addbtn" style="white-space:nowrap;flex-shrink:0;min-width:5.5em;">足す</button></div>
     <div style="font-size:.74rem;color:#888;margin-top:4px;">足したシートは、保存せず、この画面を閉じると消えます。相手の了解を取ってから使ってください</div>
     ${others.length ? `<div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人の立ち絵（相手が許可したもの）を、上に並べる</div><div style="max-height:18vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${others.map(o => `<label style="display:block;margin:3px 0;"><input type="checkbox" class="grp-oth" value="${escapeHtml(o.id)}"> ${escapeHtml(o.name)}</label>`).join('')}</div>` : ''}
@@ -236,7 +236,7 @@ function openGroupImageOptions() {
       <button type="button" class="sec" id="grp-cancel">やめる</button>
       <button type="button" id="grp-ok">画像にする</button>
     </div></div>`;
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const close = () => ov.remove();
   // 載せる項目：前回の選び方を覚えておく(無ければ戦闘用)
   // 他の人のシート(共有から読み込んだもの)：この画面の中だけで持つ。保存はしない
@@ -293,8 +293,6 @@ function openGroupImageOptions() {
     upd();
   };
   ov.querySelector('#grp-addbtn').onclick = addFromPaste;
-  // iPhoneで、キーボードが出ても、貼り付け欄と「足す」ボタンが見える位置に動かす
-  ov.querySelector('#grp-paste').addEventListener('focus', e => { const t = e.target; setTimeout(() => { try { t.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (_) { /* 動かせなくても使える */ } }, 350); });
   ov.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('.grp-xdel'); if (!b) return;
     e.preventDefault();

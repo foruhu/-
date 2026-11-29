@@ -452,7 +452,7 @@ function maybeShowWelcome() {
         <button type="button" class="sec" id="welcome-help">README を読む</button>
         <button type="button" id="welcome-ok">はじめる</button>
       </div></div>`;
-    document.body.appendChild(ov);
+    document.body.appendChild(ov); lockOverlayForKeyboard(ov);
     const done = () => { try { localStorage.setItem('necro_welcome_seen', '1'); } catch (e) {} ov.remove(); };
     ov.querySelector('#welcome-ok').onclick = done;
     ov.querySelector('#welcome-help').onclick = () => { done(); if (typeof openHelp === 'function') openHelp(); };

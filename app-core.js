@@ -709,7 +709,7 @@ function openImageActions(i) {
     <button type="button" data-k="delete" style="${btn}color:#b00;">この画像を削除する</button>
     <button type="button" data-k="" style="${btn}background:#fff;color:#444;margin-bottom:0;">閉じる</button>`;
   ov.appendChild(box);
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const close = () => ov.remove();
   ov.addEventListener('click', e => { if (e.target === ov) close(); });
   box.addEventListener('click', e => {
@@ -866,4 +866,44 @@ function clearBattleMemo() {
   el.value = '';
   autoResizeTextarea(el);
   markDirty();
+}
+
+// ---------- 全画面のダイアログを開いている間の、画面の動き対策(iPhone) ----------
+// ・後ろのページが動かないよう、ページをその場に固定する(閉じたら、元の位置にもどす)
+// ・キーボードが出ても、ダイアログが勝手に上下にずれないよう、ダイアログの高さと位置を、見えている範囲(visualViewport)に合わせる
+function lockOverlayForKeyboard(ov) {
+  if (!ov || ov._necroLocked) return;
+  ov._necroLocked = true;
+  const body = document.body;
+  const sy = window.scrollY || window.pageYOffset || 0;
+  const had = body.dataset.necroLocks ? Number(body.dataset.necroLocks) : 0;
+  if (had === 0) {
+    body.dataset.necroSaved = JSON.stringify({ position: body.style.position, top: body.style.top, left: body.style.left, right: body.style.right, width: body.style.width, sy });
+    body.style.position = 'fixed'; body.style.top = (-sy) + 'px'; body.style.left = '0'; body.style.right = '0'; body.style.width = '100%';
+  }
+  body.dataset.necroLocks = String(had + 1);
+  ov.style.overscrollBehavior = 'contain';
+  const vv = window.visualViewport;
+  const fit = () => {
+    if (!ov.isConnected || !vv) return;
+    ov.style.inset = 'auto';
+    ov.style.left = '0'; ov.style.right = '0';
+    ov.style.top = Math.round(vv.offsetTop) + 'px';
+    ov.style.height = Math.round(vv.height) + 'px';
+  };
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
+  const unlock = () => {
+    if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); }
+    const n = Math.max(0, Number(body.dataset.necroLocks || 1) - 1);
+    body.dataset.necroLocks = String(n);
+    if (n === 0) {
+      let sv = {}; try { sv = JSON.parse(body.dataset.necroSaved || '{}'); } catch (e) { sv = {}; }
+      body.style.position = sv.position || ''; body.style.top = sv.top || ''; body.style.left = sv.left || ''; body.style.right = sv.right || ''; body.style.width = sv.width || '';
+      delete body.dataset.necroSaved;
+      window.scrollTo(0, sv.sy || 0);
+    }
+  };
+  // 閉じられたこと(ページから外されたこと)を見張って、固定を解く
+  const mo = new MutationObserver(() => { if (!ov.isConnected) { mo.disconnect(); unlock(); } });
+  mo.observe(body, { childList: true });
 }

@@ -187,7 +187,7 @@ function exportCcfolia() {
       <button type="button" data-k="close" style="${btn}margin-left:auto;">閉じる</button>
     </div>`;
   ov.appendChild(box);
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const memoEl = box.querySelector('#ccf-memo');
   const stBox = box.querySelector('#ccf-status');
   const note = box.querySelector('#ccf-note');
@@ -394,7 +394,7 @@ function showCopyDialog(message, text) {
       <button type="button" id="copy-dialog-copy">コピー</button>
       <button type="button" id="copy-dialog-close">閉じる</button>
     </div>`;
-  ov.appendChild(box); document.body.appendChild(ov);
+  ov.appendChild(box); document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const ta = box.querySelector('#copy-dialog-ta'), msg = box.querySelector('#copy-dialog-msg');
   ta.value = String(text);
   const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#b00020' : '#0a6a2a'; };
@@ -1438,7 +1438,7 @@ function exportChatPalette() {
       <button type="button" data-k="close" style="${btn}margin-left:auto;">閉じる</button>
     </div>`;
   ov.appendChild(box);
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const ta = box.querySelector('#cp-text');
   const note = box.querySelector('#cp-note');
   ta.value = getChatPaletteText(data);
@@ -1517,7 +1517,7 @@ function confirmIssueShare(isView) {
       ${isView ? '' : `<label style="display:block;margin:0 0 8px;padding:8px;border:1px dashed #b04040;border-radius:8px;font-size:.78rem;"><input type="checkbox" id="share-allow"> <b>立ち絵を、相手の「卓まとめ画像」「立ち絵並べ」に並べることを許可する</b><br>「サーバーに保存する」を選んだときだけ有効です。入るのは、いまのキャラの1枚目の立ち絵(小さく縮めたもの)です。許可は取り消せず、受け取った人は、絵を取り出せてしまいます。自分で描いた絵、または使ってよい絵だけにしてください。</label>
       <div id="share-allow-box" style="display:none;margin:-4px 0 8px;padding:8px;border:1px solid #b04040;border-radius:8px;font-size:.78rem;background:#fff3f3;"><b style="color:#a02020;">⚠ 許可は取り消せません。</b> 受け取った人は、この絵を取り出せます。<br><label>絵の作者名（任意・40字まで）<input type="text" id="share-credit" maxlength="40" placeholder="例：〇〇さん" style="width:100%;box-sizing:border-box;margin-top:3px;"></label></div>`}
       <button type="button" data-k="" style="display:block;width:100%;padding:8px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#444;">やめる</button>`;
-    ov.appendChild(box); document.body.appendChild(ov);
+    ov.appendChild(box); document.body.appendChild(ov); lockOverlayForKeyboard(ov);
     const allowEl = box.querySelector('#share-allow');
     if (allowEl) allowEl.addEventListener('change', () => { box.querySelector('#share-allow-box').style.display = allowEl.checked ? '' : 'none'; });
     box.addEventListener('click', e => {

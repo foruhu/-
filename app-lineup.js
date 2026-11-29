@@ -381,7 +381,7 @@ function openLineupMaker() {
         <button type="button" id="lu-save">画像を保存する</button>
       </div>
     </div></div>`;
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   luWire(ov, saved, samples, others);
   luSync(); luRender();
 }

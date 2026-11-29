@@ -1063,7 +1063,7 @@ function openIntroImage() {
         <button type="button" id="intro-save">画像を保存する</button>
       </div>
     </div></div>`;
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   introWire(ov, saved);
   introSyncControls();
   introRestoreFaces(saved);

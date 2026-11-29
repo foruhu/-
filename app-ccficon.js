@@ -290,7 +290,7 @@ function openCcfIconMaker() {
         <button type="button" id="cci-save">書き出す</button>
       </div>
     </div></div>`;
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   cciWire(ov, saved, samples);
   cciSyncControls();
   cciRender();

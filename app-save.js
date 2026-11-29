@@ -962,7 +962,7 @@ function showTrashList() {
     <div style="font-size:.74rem;color:#999;margin-bottom:6px;">新しいものから、最大${TRASH_LIMIT}件まで残ります。「復元」は、新しいキャラクターとして保存済み一覧に戻します。</div>
     ${rows}
     <div style="display:flex;justify-content:flex-end;margin-top:12px;"><button type="button" class="sec" id="trash-close">閉じる</button></div></div>`;
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const close = () => ov.remove();
   ov.addEventListener('click', e => {
     if (e.target === ov) return close();
