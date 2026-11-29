@@ -199,7 +199,7 @@ function luDraw(cv, st, W, H, hilite) {
     ctx.save();
     ctx.imageSmoothingQuality = 'high';
     if (it.flip) { ctx.translate(cx, 0); ctx.scale(-1, 1); ctx.translate(-cx, 0); }
-    ctx.drawImage(src, x, y, dw, dh);
+    if (typeof introDrawBig === 'function') introDrawBig(ctx, src, x, y, dw, dh); else ctx.drawImage(src, x, y, dw, dh);
     ctx.restore();
     st.rects.push({ i, x, y, w: dw, h: dh });
     if (st.showCap && it.cap) luDrawCaption(ctx, it.cap, c.x + c.w / 2, c.y + availH + 6 + Math.max(0, it.dy * H), c.w + (c.pile ? 0 : 0), fs);

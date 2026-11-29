@@ -161,6 +161,37 @@ function introDrawBackground(ctx, W, H, st) {
   }
 }
 // 後ろに、薄く大きく置く立ち絵(飾り)。主な立ち絵と同じ絵・同じ向きで、位置と大きさを変えられる
+// 大きな立ち絵を小さく描くと、ギザギザ(ガビガビ)になるので、半分ずつ縮めた絵を持っておき(ミップ)、描く大きさに近いものから描く。
+// 縮めた絵は、元の画像に付けて持つ(元の画像が無くなれば、一緒に消える)。作れなければ、元の画像でそのまま描く
+function introMipFor(im, tw) {
+  try {
+    const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+    if (!iw || !ih || !(tw > 0) || tw >= iw * 0.75) return im;
+    const chain = im._mips || (im._mips = []);
+    let src = im, w = iw, h = ih, best = im;
+    for (let lv = 0; lv < 8; lv++) {
+      const nw = Math.round(w / 2), nh = Math.round(h / 2);
+      if (nw < tw || nw < 8 || nh < 8) break;
+      if (!chain[lv]) {
+        const cv = document.createElement('canvas'); cv.width = nw; cv.height = nh;
+        const c = cv.getContext('2d'); if (!c) return best;
+        c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+        c.drawImage(src, 0, 0, nw, nh);
+        chain[lv] = cv;
+      }
+      src = chain[lv]; w = nw; h = nh; best = src;
+    }
+    return best;
+  } catch (e) { return im; }
+}
+function introDrawBig(ctx, im, dx, dy, dw, dh) {
+  let sc = 1;
+  try { const t = ctx.getTransform(); sc = Math.hypot(t.a, t.b) || 1; } catch (e) { sc = 1; }    // 荒い調べ用の小さなcanvasでも、描く大きさに合った縮め方にする
+  const src = introMipFor(im, dw * sc);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, dx, dy, dw, dh);
+}
+
 function introDrawBackBackdrop(ctx, W, H, st) {
   const bk = st.bk, im = st.pImg;
   if (!bk || !bk.on || !im) return;
@@ -182,7 +213,7 @@ function introDrawBackBackdrop(ctx, W, H, st) {
   ctx.globalAlpha = Math.max(0.02, Math.min(0.8, bk.a == null ? 0.18 : bk.a));
   ctx.translate(cx, bottom);
   if (st.flip) ctx.scale(-1, 1);
-  ctx.drawImage(im, -iw * s / 2, -ih * s, iw * s, ih * s);
+  introDrawBig(ctx, im, -iw * s / 2, -ih * s, iw * s, ih * s);
   ctx.restore();
 }
 
@@ -198,7 +229,7 @@ function introDrawPortrait(ctx, W, H, st) {
   ctx.save();
   ctx.translate(cx, bottom);
   if (st.flip) ctx.scale(-1, 1);
-  ctx.drawImage(im, -iw * s / 2, -ih * s, iw * s, ih * s);
+  introDrawBig(ctx, im, -iw * s / 2, -ih * s, iw * s, ih * s);
   ctx.restore();
 }
 
@@ -1141,7 +1172,7 @@ function introAutoPlaceFaces() {
         introDrawPortrait(c, W, H, Object.assign({}, st, { flip: st.flip }));
         const d = c.getImageData(0, 0, GW, GH).data;
         for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
-          if (d[(gy * GW + gx) * 4 + 3] > 24) {
+          if (d[(gy * GW + gx) * 4 + 3] > 0) {
             for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
               const ax = gx + dx, ay = gy + dy;
               if (ax >= 0 && ay >= 0 && ax < GW && ay < GH) base[ay * GW + ax] = 1;
@@ -1271,7 +1302,7 @@ function introBodyFit(ctx, st, data, W, H) {
       g.ncards.forEach(r => {
         const x0 = Math.max(0, Math.floor((r.x - 6) / C)), x1 = Math.min(GW - 1, Math.floor((r.x + r.w + 6) / C));
         const y0 = Math.max(0, Math.floor((r.y - 6) / C)), y1 = Math.min(GH - 1, Math.floor((r.y + r.h + 6) / C));
-        for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) if (d[(gy * GW + gx) * 4 + 3] > 24) hit++;
+        for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) if (d[(gy * GW + gx) * 4 + 3] > 0) hit++;
       });
       // 札の幅を狭くするより、立ち絵を小さくするほうを、少しだけ嫌う(札は読めなくなるため)
       const cost = hit * 1000 + pen(f, w);
