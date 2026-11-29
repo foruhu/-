@@ -8,6 +8,7 @@ const CCI_MAX_ITEMS = 8;                           // まとめて選べる枚�
 const CCI_MAX_BYTES = 1024 * 1024;                 // 無料版の上限：1枚1MB
 const CCI_WORK_SIDE = 1000;                        // 読み込んだ大きな画像は、長い辺をここまで縮めて持つ(メモリ対策)
 const CCI_PREF_KEY = 'necro_cci_prefs';
+const CCI_MS = [300, 500, 1000, 2000];             // アニメWebPで、1枚を見せる時間(ミリ秒)
 let cciState = null;
 let cciRenderQueued = false;
 let cciFileSeq = 0;
@@ -20,12 +21,14 @@ function cciLoadPrefs() {
   return {
     size: CCI_SIZES.includes(o.size) ? o.size : 480,
     bgMode: o.bgMode === 'color' ? 'color' : 'none',
-    bgColor: (typeof o.bgColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.bgColor)) ? o.bgColor : '#ffffff'
+    bgColor: (typeof o.bgColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.bgColor)) ? o.bgColor : '#ffffff',
+    fmt: o.fmt === 'awebp' ? 'awebp' : 'png',
+    ms: CCI_MS.includes(o.ms) ? o.ms : 1000
   };
 }
 function cciSavePrefs() {
   if (!cciState) return;
-  try { localStorage.setItem(CCI_PREF_KEY, JSON.stringify({ size: cciState.size, bgMode: cciState.bgMode, bgColor: cciState.bgColor })); } catch (e) { /* 残せなくても、使うには困らない */ }
+  try { localStorage.setItem(CCI_PREF_KEY, JSON.stringify({ size: cciState.size, bgMode: cciState.bgMode, bgColor: cciState.bgColor, fmt: cciState.fmt, ms: cciState.ms })); } catch (e) { /* 残せなくても、使うには困らない */ }
 }
 
 // ---------- 画像の取り込み(大きい画像は、縮めてから持つ) ----------
@@ -187,11 +190,98 @@ function cciDownloadBlob(blob, fname) {
 }
 const cciSafeName = s => String(s || '').replace(/[\\/:*?"<>|\r\n]/g, '_').trim() || 'icon';
 
+// ---------- アニメWebP(選んだ画像を、順に切り替えて見せる1枚) ----------
+// 1コマ分のWebP(canvas.toBlob の出力)から、画像の中身のチャンク(ALPH / VP8 / VP8L)だけを取り出す。読めなければ例外
+function cciWebpChunks(u8) {
+  const t = (o, s) => { for (let i = 0; i < s.length; i++) if (u8[o + i] !== s.charCodeAt(i)) return false; return true; };
+  if (u8.length < 20 || !t(0, 'RIFF') || !t(8, 'WEBP')) throw new Error('webp');
+  const out = []; let hasAlpha = false, o = 12;
+  while (o + 8 <= u8.length) {
+    const sz = (u8[o + 4] | (u8[o + 5] << 8) | (u8[o + 6] << 16) | (u8[o + 7] << 24)) >>> 0;
+    const end = o + 8 + sz + (sz & 1);
+    if (end > u8.length + 1) throw new Error('webp');
+    const id = String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
+    if (id === 'ALPH') { hasAlpha = true; out.push(u8.subarray(o, Math.min(end, u8.length))); }
+    else if (id === 'VP8 ' || id === 'VP8L') out.push(u8.subarray(o, Math.min(end, u8.length)));
+    else if (id === 'VP8X') hasAlpha = hasAlpha || !!(u8[o + 8] & 0x10);
+    o = end;
+  }
+  if (!out.length) throw new Error('webp');
+  return { chunks: out, hasAlpha };
+}
+// コマ(cciWebpChunks の結果)を並べて、アニメWebPのバイト列を作る。N=縦横(正方形)、ms=1コマの時間、ずっとくり返す
+function cciMakeAnimWebp(frames, N, ms) {
+  const u32 = v => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
+  const u24 = v => [v & 255, (v >> 8) & 255, (v >> 16) & 255];
+  const tag = s => Array.from(s).map(c => c.charCodeAt(0));
+  const parts = [];
+  const push = a => parts.push(a instanceof Uint8Array ? a : Uint8Array.from(a));
+  const alpha = frames.some(f => f.hasAlpha);
+  push([...tag('VP8X'), ...u32(10), (alpha ? 0x10 : 0) | 0x02, 0, 0, 0, ...u24(N - 1), ...u24(N - 1)]);
+  push([...tag('ANIM'), ...u32(6), 0, 0, 0, 0, 0, 0]);       // 背景色(透明)、くり返し0＝ずっと
+  frames.forEach(f => {
+    const inner = f.chunks.reduce((a, c) => a + c.length + (c.length & 1), 0);
+    push([...tag('ANMF'), ...u32(16 + inner), ...u24(0), ...u24(0), ...u24(N - 1), ...u24(N - 1), ...u24(ms), 3]);   // 3＝前の絵を消して、重ねず上書き
+    f.chunks.forEach(c => { push(c); if (c.length & 1) push([0]); });
+  });
+  const body = parts.reduce((a, c) => a + c.length, 0);
+  const head = Uint8Array.from([...tag('RIFF'), ...u32(4 + body), ...tag('WEBP')]);
+  return new Blob([head, ...parts], { type: 'image/webp' });
+}
+// 選んだ画像を並べたアニメWebPを作る。1MBを超えたら、24の倍数のまま少しずつ小さくして収める。{ blob, size } を返す
+async function cciBuildAnim(items, st) {
+  const cv = document.createElement('canvas');
+  try {
+    for (let N = st.size; N >= 48; N -= 24) {
+      cv.width = N; cv.height = N;
+      const frames = [];
+      for (const it of items) {
+        cciDrawCrop(cv.getContext('2d'), N, it.canvas, st);
+        const b = await new Promise((res, rej) => { try { cv.toBlob(x => (x ? res(x) : rej(new Error('toBlob'))), 'image/webp', 0.9); } catch (e) { rej(e); } });
+        if (b.type !== 'image/webp') throw new Error('nowebp');       // この端末は、WebPを作れない(iPhoneなど)
+        frames.push(cciWebpChunks(new Uint8Array(await b.arrayBuffer())));
+      }
+      const blob = cciMakeAnimWebp(frames, N, st.ms);
+      if (blob.size <= CCI_MAX_BYTES) return { blob, size: N };
+    }
+    throw new Error('over');
+  } finally { cv.width = 0; cv.height = 0; }
+}
+async function exportCcfAnim() {
+  const st = cciState;
+  const items = st.items.slice();
+  if (items.length < 2) { cciSetStatus('アニメにするには、立ち絵を2枚以上選んでください', true); return; }
+  st.busy = true;
+  const btn = document.getElementById('cci-save');
+  if (btn) btn.disabled = true;
+  try {
+    cciSetStatus('アニメWebPを作っています…', false);
+    await new Promise(r => setTimeout(r, 0));
+    const r = await cciBuildAnim(items, st);
+    if (cciState !== st) return;
+    const base = cciSafeName((document.getElementById('name')?.value || '').trim() || 'icon');
+    cciDownloadBlob(r.blob, `${base}_アイコン_アニメ_${r.size}.webp`);
+    let msg = `✔ アニメWebPを書き出しました（${items.length}コマ・${r.size}×${r.size}・${Math.round(r.blob.size / 1024)}KB）`;
+    if (r.size !== st.size) msg += '　※1MBに収めるため、小さくしました';
+    cciSetStatus(msg, false);
+  } catch (e) {
+    const m = e && e.message;
+    cciSetStatus(m === 'nowebp' ? 'この端末では、WebPを作れません。パソコンのChromeなどで作ってください'
+      : m === 'over' ? '1MB以内に収められませんでした。コマ数を減らすか、大きさを小さくして、もう一度お試しください'
+      : '書き出せませんでした。（' + (m || e) + '）', true);
+  } finally {
+    st.busy = false;
+    const b2 = document.getElementById('cci-save');
+    if (b2 && cciState === st) b2.disabled = false;
+  }
+}
+
 // 「書き出す」：1枚ならPNG、2枚以上ならZIPにまとめて保存する
 async function exportCcfIcons() {
   if (!cciState || cciState.busy) return;
   const st = cciState;
   if (!st.items.length) { cciSetStatus('先に、立ち絵を選んでください', true); return; }
+  if (st.fmt === 'awebp') { await exportCcfAnim(); return; }
   st.busy = true;
   const btn = document.getElementById('cci-save');
   if (btn) btn.disabled = true;
@@ -251,7 +341,7 @@ function cciCloseDialog() {
 function openCcfIconMaker() {
   if (document.getElementById('cci-overlay')) return;
   const p = cciLoadPrefs();
-  cciState = { items: [], cur: 0, zoom: 1.6, cx: 0.5, cy: 0.2, size: p.size, bgMode: p.bgMode, bgColor: p.bgColor, busy: false };
+  cciState = { items: [], cur: 0, zoom: 1.6, cx: 0.5, cy: 0.2, size: p.size, bgMode: p.bgMode, bgColor: p.bgColor, fmt: p.fmt, ms: p.ms, busy: false };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const samples = (typeof introSamplesUsable === 'function' && introSamplesUsable() && typeof INTRO_SAMPLES !== 'undefined') ? INTRO_SAMPLES : [];
   const ov = document.createElement('div');
@@ -287,6 +377,10 @@ function openCcfIconMaker() {
       </div>
       <div style="${h}">大きさ（24の倍数。1枚1MB以内に収めます）</div>
       <select id="cci-size">${CCI_SIZES.map(n => `<option value="${n}" ${n === cciState.size ? 'selected' : ''}>${n}×${n}</option>`).join('')}</select>
+      <div style="${h}">書き出す形式</div>
+      <label style="${lab}"><input type="radio" name="cci-fmt" value="png" ${cciState.fmt === 'png' ? 'checked' : ''}> PNG（1枚ずつ。2枚以上はZIP）</label>
+      <label style="${lab}"><input type="radio" name="cci-fmt" value="awebp" ${cciState.fmt === 'awebp' ? 'checked' : ''}> アニメWebP（選んだ画像を、順に切り替える1枚）</label>
+      <div id="cci-ms-box" style="${lab}font-size:.82rem;margin-left:1.4em;">1枚を見せる時間 <select id="cci-ms">${CCI_MS.map(n => `<option value="${n}" ${n === cciState.ms ? 'selected' : ''}>${n / 1000}秒</option>`).join('')}</select></div>
       <div style="${h}">背景</div>
       <label style="${lab}"><input type="radio" name="cci-bg" value="none" ${cciState.bgMode === 'none' ? 'checked' : ''}> 透過のまま</label>
       <label style="${lab}"><input type="radio" name="cci-bg" value="color" ${cciState.bgMode === 'color' ? 'checked' : ''}> 色を付ける <input type="color" id="cci-bgcolor" value="${cciState.bgColor}" style="vertical-align:middle;"></label>
@@ -353,6 +447,10 @@ function cciWire(ov, saved, samples) {
   q('#cci-size').addEventListener('change', e => { const n = Number(e.target.value); if (CCI_SIZES.includes(n)) { cciState.size = n; cciSavePrefs(); cciRenderSoon(); } });
   ov.querySelectorAll('input[name="cci-bg"]').forEach(r => r.addEventListener('change', () => { cciState.bgMode = r.value; cciSavePrefs(); cciRenderSoon(); }));
   q('#cci-bgcolor').addEventListener('input', e => { cciState.bgColor = e.target.value; cciState.bgMode = 'color'; const r = ov.querySelector('input[name="cci-bg"][value="color"]'); if (r) r.checked = true; cciSavePrefs(); cciRenderSoon(); });
+  const fmtSync = () => { const b = q('#cci-ms-box'); if (b) b.style.display = cciState.fmt === 'awebp' ? '' : 'none'; };
+  ov.querySelectorAll('input[name="cci-fmt"]').forEach(r => r.addEventListener('change', () => { cciState.fmt = r.value; cciSavePrefs(); fmtSync(); }));
+  q('#cci-ms').addEventListener('change', e => { const n = Number(e.target.value); if (CCI_MS.includes(n)) { cciState.ms = n; cciSavePrefs(); } });
+  fmtSync();
   q('#cci-save').onclick = () => { exportCcfIcons(); };
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('cci-overlay')) cciCloseDialog(); });
