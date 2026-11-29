@@ -189,6 +189,7 @@ function openGroupImageOptions() {
   const ids = Object.keys(sheets).filter(i => i !== 'autosave_draft' && sheets[i] && sheets[i].data)
     .sort((a, b) => String(sheets[a].name || '').localeCompare(String(sheets[b].name || ''), 'ja'));
   if (ids.length < 2) return alert('卓まとめ画像には、保存済みのキャラクターが2人以上必要です。先に「ブラウザに保存」でキャラクターを保存してください');
+  const others = (typeof lineupOthersLoad === 'function') ? lineupOthersLoad() : [];
   const ov = document.createElement('div');
   ov.id = 'grp-opt-overlay';
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:10001;padding:16px;overflow-y:auto;';
@@ -197,6 +198,7 @@ function openGroupImageOptions() {
     <div style="color:#f0a0a0;font-weight:bold;margin-bottom:8px;">📚 卓まとめ画像</div>
     <div style="font-size:.78rem;color:#aaa;margin-bottom:6px;">1枚に並べるキャラクターを選んでください（2〜${GROUP_IMG_MAX}人）。<span id="grp-count"></span></div>
     <div style="max-height:36vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${list}</div>
+    ${others.length ? `<div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人の立ち絵（相手が許可したもの）を、上に並べる</div><div style="max-height:18vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${others.map(o => `<label style="display:block;margin:3px 0;"><input type="checkbox" class="grp-oth" value="${escapeHtml(o.id)}"> ${escapeHtml(o.name)}</label>`).join('')}</div>` : ''}
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">配色</div>
     <label style="display:block;margin:2px 0;"><input type="radio" name="grp-theme" value="dark" checked> 暗い背景</label>
     <label style="display:block;margin:2px 0;"><input type="radio" name="grp-theme" value="light"> 白い背景（印刷・資料向け）</label>
@@ -230,7 +232,17 @@ function openGroupImageOptions() {
     // 「画像を作っています」を先に描画してから、重い処理を始める
     setTimeout(async () => {
       let okDone = false;
-      try { okDone = await exportGroupImage(sel, { theme, battle }); } catch (e) { okDone = false; }
+      try {
+        // 並べる他の人の立ち絵を、先に読み込む(読み込めなかった立ち絵は、飛ばして知らせる)
+        const oth = [], skipped = [];
+        for (const c of Array.from(ov.querySelectorAll('.grp-oth:checked'))) {
+          const o = others.find(x => x.id === c.value);
+          if (!o) continue;
+          try { oth.push({ name: o.name, img: await introLoadImage(o.src) }); } catch (e3) { skipped.push(o.name); }
+        }
+        if (skipped.length) ov.querySelector('#grp-msg').textContent = `立ち絵を読み込めなかったので、飛ばしました：${skipped.join('、')}`;
+        okDone = await exportGroupImage(sel, { theme, battle, others: oth });
+      } catch (e) { okDone = false; }
       // 保存の操作まで済んだときだけ閉じる(失敗したときは、画面を残して理由を出す)
       if (okDone) close(); else { const m = ov.querySelector('#grp-msg'); if (m) m.textContent = '画像を作れませんでした。人数を減らして、もう一度お試しください'; }
     }, 30);
@@ -269,7 +281,9 @@ function exportGroupImage(ids, opts) {
     const rowH = [];
     for (let r = 0; r < rows; r++) rowH.push(Math.max(...parts.slice(r * cols, r * cols + cols).map(p => p.cv.height)));
     const TW = cols * cw + (cols + 1) * gap;
-    const TH = rowH.reduce((a, b) => a + b, 0) + (rows + 1) * gap;
+    const oth = Array.isArray(opts.others) ? opts.others.slice(0, 8) : [];
+    const SH = oth.length ? 420 : 0;                      // 他の人の立ち絵を並べる帯の高さ
+    const TH = rowH.reduce((a, b) => a + b, 0) + (rows + 1) * gap + (SH ? SH + gap : 0);
     // ブラウザのキャンバスの上限を超えないよう、大きすぎるときは縮める
     const k = Math.min(1, 16000 / TH, 16000 / TW, Math.sqrt(16000000 / (TW * TH)));
     if (k < 0.3) throw new Error('画像が大きすぎます。人数を減らしてください');
@@ -279,6 +293,21 @@ function exportGroupImage(ids, opts) {
     if (!ctx) throw new Error('画像を描く領域を用意できませんでした');
     ctx.fillStyle = parts[0].bg; ctx.fillRect(0, 0, cv.width, cv.height);
     let y = gap;
+    if (SH) {
+      // 他の人の立ち絵の帯：足元をそろえて横に並べ、下に名前を付ける
+      const cellW = (TW - (oth.length + 1) * gap) / oth.length, capH = 34, areaH = SH - capH;
+      oth.forEach((o, i) => {
+        const im = o.img, sc = Math.min(cellW / im.naturalWidth, areaH / im.naturalHeight);
+        const dw = im.naturalWidth * sc, dh = im.naturalHeight * sc, cx = gap + i * (cellW + gap) + cellW / 2;
+        ctx.drawImage(im, (cx - dw / 2) * k, (y + areaH - dh) * k, dw * k, dh * k);
+        ctx.fillStyle = parts[0].bg === '#ffffff' ? '#222' : '#eee';
+        ctx.font = `bold ${Math.round(22 * k)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        let t = String(o.name || ''); while (t.length > 1 && ctx.measureText(t).width > cellW * k) t = t.slice(0, -1);
+        ctx.fillText(t, cx * k, (y + areaH + capH / 2) * k);
+      });
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+      y += SH + gap;
+    }
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const p = parts[r * cols + c];

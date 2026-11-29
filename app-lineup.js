@@ -11,6 +11,48 @@ let luState = null;
 let luQueued = false;
 let luSeq = 0;
 
+// ---------- 他の人の立ち絵(相手が許可したものだけ。共有を読み込んだときに、シートとは別枠に入れる) ----------
+const LU_OTHERS_KEY = 'necro_others_portraits';
+const LU_OTHERS_MAX = 8;
+function lineupOthersLoad() {
+  let a = [];
+  try { a = JSON.parse(localStorage.getItem(LU_OTHERS_KEY) || '[]'); } catch (e) { a = []; }
+  if (!Array.isArray(a)) return [];
+  return a.filter(x => x && typeof x.id === 'string' && typeof x.name === 'string' && typeof safeImageSrc === 'function' && safeImageSrc(x.src));
+}
+function lineupOthersSave(list) {
+  try { localStorage.setItem(LU_OTHERS_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
+}
+function lineupOthersRemove(id) { lineupOthersSave(lineupOthersLoad().filter(x => x.id !== id)); }
+// 共有で受け取ったデータに、許可つきの立ち絵があれば、別枠に入れる。知らせる文を返す(入れないときは空)
+function lineupStoreOthers(data) {
+  if (!data || data.lineupAllow !== true) return '';
+  const src = (typeof safeImageSrc === 'function') ? safeImageSrc(data.lineupPortrait) : '';
+  if (!src || src.length > 500000) return '';
+  const name = String(data.name || '(無名)').slice(0, 20);
+  let list = lineupOthersLoad().filter(x => x.name !== name);     // 同じ名前は、新しいほうに入れ替える
+  list.push({ id: 'o' + Date.now().toString(36), name, src });
+  while (list.length > LU_OTHERS_MAX) list.shift();
+  if (!lineupOthersSave(list)) return `「${name}」さんは、立ち絵を並べることを許可していますが、このブラウザの保存容量が足りず、立ち絵を入れられませんでした。「他の人の立ち絵」を消してから、もう一度開いてください`;
+  return `「${name}」さんは、立ち絵を「卓まとめ画像」「立ち絵並べ」に並べることを許可しています。「他の人の立ち絵」に入れました（このシートには入っていません）`;
+}
+// 共有に入れる立ち絵を作る：いまのキャラの1枚目を、長い辺640px以内の小さな画像(data URL)にする。立ち絵が無ければ null
+async function lineupBuildPortrait() {
+  const list = (typeof currentImageList === 'function') ? currentImageList() : [];
+  if (!list.length) return null;
+  const img = await introLoadImage(list[0]);
+  for (const [side, q, type] of [[640, 0.82, 'image/webp'], [480, 0.75, 'image/webp'], [360, 0.7, 'image/jpeg']]) {
+    const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    const url = cv.toDataURL(type, q);
+    cv.width = 0; cv.height = 0;
+    if (safeImageSrc(url) && url.length <= 350000) return url;
+  }
+  throw new Error('立ち絵が大きすぎて、共有に入れられません');
+}
+
 function luLoadPrefs() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem(LU_PREF_KEY) || 'null') || {}; } catch (e) { o = {}; }
@@ -276,6 +318,7 @@ function openLineupMaker() {
   luState = { items: [], sel: 0, layout: p.layout, arr: p.arr, bg: p.bg, bgImg: null, dim: 0.3, showCap: p.showCap, undo: [], dead: [], rects: [], busy: false };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const samples = (typeof introSamplesUsable === 'function' && introSamplesUsable() && typeof INTRO_SAMPLES !== 'undefined') ? INTRO_SAMPLES : [];
+  const others = lineupOthersLoad();
   const ov = document.createElement('div');
   ov.id = 'lu-overlay';
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:10001;overflow-y:auto;';
@@ -307,6 +350,7 @@ function openLineupMaker() {
         <input type="file" id="lu-input" accept="image/*" multiple style="display:none;">
       </div>
       ${samples.length ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">見本の立ち絵</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${samples.map((m, i) => th('s' + i, '見本：' + m.name, 'samples/' + m.file + '_s.webp')).join('')}</div>` : ''}
+      ${others.length ? `<div style="font-size:.78rem;color:#aaa;margin:8px 0 4px;">他の人の立ち絵（相手が許可したもの）</div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${others.map(o => th('o' + o.id, '他の人：' + o.name, o.src)).join('')}<select id="lu-odel" aria-label="消す立ち絵"><option value="">消す立ち絵…</option>${others.map(o => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="sec" id="lu-odelbtn">消す</button></div>` : ''}
       <div style="${h}">型</div>
       ${Object.entries(LU_LAYOUTS).map(([k, v]) => `<label style="${lab}"><input type="radio" name="lu-layout" value="${k}"> ${v.name}</label>`).join('')}
       <div style="${h}">並べ方</div>
@@ -325,10 +369,10 @@ function openLineupMaker() {
       </div>
     </div></div>`;
   document.body.appendChild(ov);
-  luWire(ov, saved, samples);
+  luWire(ov, saved, samples, others);
   luSync(); luRender();
 }
-function luWire(ov, saved, samples) {
+function luWire(ov, saved, samples, others) {
   const q = s => ov.querySelector(s), st = luState;
   const cur = () => st.items[st.sel];
   q('#lu-cancel').onclick = luClose;
@@ -342,9 +386,21 @@ function luWire(ov, saved, samples) {
   ov.querySelectorAll('.lu-cand').forEach(b => b.onclick = () => {
     const key = b.dataset.key;
     if (st.items.some(x => x.key === key)) { luSetStatus('その立ち絵は、もう並べています。外すときは「この立ち絵を外す」を押してください', true); return; }
+    if (key[0] === 'o') { const o = others.find(x => 'o' + x.id === key); if (o) luAdd(key, o.name, o.src); else luSetStatus('その立ち絵は見つかりませんでした', true); return; }
     if (key[0] === 'u') luAdd(key, '立ち絵' + (Number(key.slice(1)) + 1), saved[Number(key.slice(1))]);
     else luAdd(key, samples[Number(key.slice(1))].name, 'samples/' + samples[Number(key.slice(1))].file + '.webp');
   });
+  const odb = q('#lu-odelbtn');
+  if (odb) odb.onclick = () => {
+    const id = q('#lu-odel').value;
+    if (!id) { luSetStatus('消す立ち絵を選んでください', true); return; }
+    const o = others.find(x => x.id === id);
+    if (!o || !confirm(`「${o.name}」の立ち絵を、このブラウザから消します。\n（相手の共有URLをもう一度開けば、また入ります）`)) return;
+    lineupOthersRemove(id);
+    ov.querySelectorAll('.lu-cand').forEach(b => { if (b.dataset.key === 'o' + id) b.remove(); });
+    const opt = q('#lu-odel').querySelector(`option[value="${id}"]`); if (opt) opt.remove();
+    luSetStatus(`「${o.name}」の立ち絵を消しました`, false);
+  };
   // スライダーは、1回の操作ごとに「元に戻す」に積む
   let gesture = false;
   const slider = (sel, apply) => {

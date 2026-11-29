@@ -447,6 +447,18 @@ async function exportShareURL() {
   const mode = await confirmIssueShare(false);
   if (!mode) return;
   const data = getFullData();
+  let encodedPlain = null;   // 立ち絵を入れたときの、立ち絵なしの版(保存できず長いURLに切り替えるときに使う)
+  if (window._shareAllowLineup && typeof lineupBuildPortrait === 'function') {
+    try {
+      encodedPlain = await encodeShareString(JSON.stringify(data));
+      const p = await lineupBuildPortrait();
+      if (p) { data.lineupAllow = true; data.lineupPortrait = p; }
+      else { alert('立ち絵が保存されていないので、許可つきにはできません。立ち絵なしで共有します'); encodedPlain = null; }
+    } catch (err) {
+      alert('立ち絵を共有に入れられませんでした。立ち絵なしで共有します。\n（' + (err && err.message ? err.message : err) + '）');
+      delete data.lineupAllow; delete data.lineupPortrait; encodedPlain = null;
+    }
+  }
   const json = JSON.stringify(data);
   let encoded;
   try {
@@ -465,8 +477,8 @@ async function exportShareURL() {
       recordShare(token, data.name, false);
       url = location.origin + location.pathname + '#tok=' + token;
     } catch (err) {
-      if (!confirm('サーバーに保存できませんでした。\n（' + (err && err.message ? err.message : err) + '）\n\n代わりに、保存しない長いURLで作りますか？')) return;
-      url = location.origin + location.pathname + '#share=' + encoded;
+      if (!confirm('サーバーに保存できませんでした。\n（' + (err && err.message ? err.message : err) + '）\n\n代わりに、保存しない長いURLで作りますか？' + (encodedPlain ? '\n※立ち絵の許可は、長いURLには付けられません' : ''))) return;
+      url = location.origin + location.pathname + '#share=' + (encodedPlain || encoded);
     }
   }
 
@@ -629,7 +641,11 @@ function applyLoadedShareData(data, isViewOnly) {
       }
     }
   } else {
+    // 相手が、立ち絵を卓まとめ画像などに並べることを許可しているときだけ、別枠に入れる(シートには入れない)
+    let note = '';
+    try { if (typeof lineupStoreOthers === 'function') note = lineupStoreOthers(data) || ''; } catch (e) { note = ''; }
     afterExternalLoad(data);
+    if (note) alert(note);
   }
 }
 
@@ -1406,10 +1422,12 @@ function confirmIssueShare(isView) {
         <b>サーバーに保存する（短いURL）</b><br><span style="font-size:.78rem;">データを外部サーバーに保存します。作ったURLは取り消せません。一覧に控えが残ります。</span></button>
       <button type="button" data-k="inline" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">
         <b>サーバーに保存しない（長いURL）</b><br><span style="font-size:.78rem;">データはURLの中に入れるだけで、どこにも保存しません。URLが数千文字になり、SNSなどに貼ると途中で切れて開けないことがあります。${isView ? 'サムネイル画像は含みません。' : ''}</span></button>
+      ${isView ? '' : `<label style="display:block;margin:0 0 8px;padding:8px;border:1px dashed #b04040;border-radius:8px;font-size:.78rem;"><input type="checkbox" id="share-allow"> <b>立ち絵を、相手の「卓まとめ画像」「立ち絵並べ」に並べることを許可する</b><br>「サーバーに保存する」を選んだときだけ有効です。入るのは、いまのキャラの1枚目の立ち絵(小さく縮めたもの)です。許可は取り消せず、受け取った人は、絵を取り出せてしまいます。自分で描いた絵、または使ってよい絵だけにしてください。</label>`}
       <button type="button" data-k="" style="display:block;width:100%;padding:8px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#444;">やめる</button>`;
     ov.appendChild(box); document.body.appendChild(ov);
     box.addEventListener('click', e => {
       const b = e.target.closest('button[data-k]'); if (!b) return;
+      window._shareAllowLineup = !isView && b.dataset.k === 'server' && !!(box.querySelector('#share-allow') && box.querySelector('#share-allow').checked);
       ov.remove(); resolve(b.dataset.k || null);
     });
   });
