@@ -443,6 +443,22 @@ async function loadCharacterFromSupabase(token) {
 
 // キャラクターデータをURLに埋め込んだ「共有URL」を作成する（対応端末ならOSの共有シートも使う）
 // まずSupabaseに保存して短いトークン付きURLを作り、失敗した場合は従来のURL埋め込み方式にフォールバックする
+// 閲覧用URLに入れるサムネイルを、小さくする(長い辺400px以内・約80KB以内)。サーバーが大きいデータを受け付けないことがあるため
+async function shrinkShareThumb(src) {
+  const im = await introLoadImage(src);
+  for (const [side, q] of [[400, 0.75], [300, 0.7], [220, 0.65]]) {
+    const k = Math.min(1, side / Math.max(im.naturalWidth, im.naturalHeight));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
+    cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+    let url = cv.toDataURL('image/webp', q);
+    if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', q);
+    cv.width = 0; cv.height = 0;
+    if (safeImageSrc(url) && url.length <= 110000) return url;
+  }
+  return '';
+}
+
 async function exportShareURL() {
   const mode = await confirmIssueShare(false);
   if (!mode) return;
@@ -477,8 +493,20 @@ async function exportShareURL() {
       recordShare(token, data.name, false, !!data.lineupAllow);
       url = location.origin + location.pathname + '#tok=' + token;
     } catch (err) {
+      let retried = false;
+      if (encodedPlain) {      // 立ち絵つきが大きすぎた可能性があるので、立ち絵なしで、もう一度サーバーに保存してみる
+        try {
+          const token2 = await saveCharacterToSupabase(encodedPlain, false);
+          recordShare(token2, data.name, false, false);
+          url = location.origin + location.pathname + '#tok=' + token2;
+          retried = true;
+          alert('サーバーが立ち絵つきのデータを受け付けなかったため、立ち絵なしで共有URLを作りました。');
+        } catch (e5) { /* 立ち絵なしでも失敗したら、下の確認へ */ }
+      }
+      if (!retried) {
       if (!confirm('サーバーに保存できませんでした。\n（' + (err && err.message ? err.message : err) + '）\n\n代わりに、保存しない長いURLで作りますか？' + (encodedPlain ? '\n※立ち絵の許可は、長いURLには付けられません' : ''))) return;
       url = location.origin + location.pathname + '#share=' + (encodedPlain || encoded);
+      }
     }
   }
 
@@ -519,7 +547,7 @@ async function exportViewURL() {
     const sheets = getSavedSheets();
     const _imgs = entryImages(sheets[selectedId]);
     if (_imgs.length) {
-      data.shareImage = _imgs[0];
+      try { const th = await shrinkShareThumb(_imgs[0]); if (th) data.shareImage = th; } catch (e) { /* 縮められなければ、画像なしで続ける */ }
     }
   }
 
@@ -541,10 +569,23 @@ async function exportViewURL() {
       recordShare(token, data.name, true);
       url = location.origin + location.pathname + '#tok=' + token;
     } catch (err) {
+      let retried = false;
+      if (data.shareImage) {      // サムネイルつきが大きすぎた可能性があるので、サムネイルなしで、もう一度サーバーに保存してみる
+        try {
+          const d3 = Object.assign({}, data); delete d3.shareImage;
+          const token2 = await saveCharacterToSupabase(await encodeShareString(JSON.stringify(d3)), true);
+          recordShare(token2, data.name, true);
+          url = location.origin + location.pathname + '#tok=' + token2;
+          retried = true;
+          alert('サーバーが画像つきのデータを受け付けなかったため、画像なしで閲覧用URLを作りました。');
+        } catch (e5) { /* 画像なしでも失敗したら、下の確認へ */ }
+      }
+      if (!retried) {
       if (!confirm('サーバーに保存できませんでした。\n（' + (err && err.message ? err.message : err) + '）\n\n代わりに、保存しない長いURLで作りますか？\n（サムネイル画像は含みません）')) return;
       let encodedNoImg = encoded;
       try { const d2 = Object.assign({}, data); delete d2.shareImage; encodedNoImg = await encodeShareString(JSON.stringify(d2)); } catch (e2) {}
       url = location.origin + location.pathname + '#view=' + encodedNoImg;
+      }
     }
   }
 
