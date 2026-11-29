@@ -302,6 +302,11 @@ function introBuildContent(ctx, data, st, iw, fs, headerInPanel) {
     });
     if (data.miren.length > 2) text(`ほか${data.miren.length - 2}件`, 0, u * 0.9, SUB);
   }
+  const si = String(st.selfIntro || '').trim();
+  if (si) {
+    title('自己紹介');
+    text(si, 0, u * 0.95, '#fff');
+  }
   return { ops, h: y };
 }
 // 角を斜めに切り落とした四角の道筋(札やバッジ用)
@@ -835,7 +840,7 @@ function introSaveCharSettings() {
   if (!introState || introState.restoring) return;
   try {
     const pk = /^[us]\d+$/.test(introState.pKey || '') ? introState.pKey : (introState.pKey === 'n' ? 'n' : '');
-    localStorage.setItem(introCharStoreKey(), JSON.stringify({ pKey: pk, ps: introState.ps, px: introState.px, py: introState.py, bFit: introState.bFit !== false, bk: introState.bk, flip: !!introState.flip, anchors: introState.anchors, scenario: introState.scenario || '' }));
+    localStorage.setItem(introCharStoreKey(), JSON.stringify({ pKey: pk, ps: introState.ps, px: introState.px, py: introState.py, bFit: introState.bFit !== false, bk: introState.bk, txts: introState.txts || [], selfIntro: introState.selfIntro || '', flip: !!introState.flip, anchors: introState.anchors, scenario: introState.scenario || '' }));
   } catch (e) { /* 残せなくても、使うには困らない */ }
 }
 function introLoadCharSettings() {
@@ -843,7 +848,7 @@ function introLoadCharSettings() {
   try { o = JSON.parse(localStorage.getItem(introCharStoreKey()) || 'null'); } catch (e) { o = null; }
   if (!o || typeof o !== 'object') return null;
   const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : d;
-  const out = { pKey: /^([us]\d+|n)$/.test(o.pKey || '') ? o.pKey : '', ps: num(o.ps, 0.5, 2, 1), px: num(o.px, -0.5, 0.5, 0), py: num(o.py, -0.5, 0.5, 0), flip: o.flip === true, bFit: o.bFit !== false, bk: (o.bk && typeof o.bk === 'object') ? { on: o.bk.on === true, auto: o.bk.auto !== false, a: num(o.bk.a, 0.05, 0.6, 0.18), s: num(o.bk.s, 1, 4, 1.6), x: num(o.bk.x, -1, 1, 0), y: num(o.bk.y, -1, 1, 0) } : null, scenario: typeof o.scenario === 'string' ? o.scenario.slice(0, 40) : '', anchors: introDefaultAnchors() };
+  const out = { pKey: /^([us]\d+|n)$/.test(o.pKey || '') ? o.pKey : '', ps: num(o.ps, 0.5, 2, 1), px: num(o.px, -0.5, 0.5, 0), py: num(o.py, -0.5, 0.5, 0), flip: o.flip === true, txts: introTxtClean(o.txts), selfIntro: typeof o.selfIntro === 'string' ? o.selfIntro.slice(0, 300) : '', bFit: o.bFit !== false, bk: (o.bk && typeof o.bk === 'object') ? { on: o.bk.on === true, auto: o.bk.auto !== false, a: num(o.bk.a, 0.05, 0.6, 0.18), s: num(o.bk.s, 1, 4, 1.6), x: num(o.bk.x, -1, 1, 0), y: num(o.bk.y, -1, 1, 0) } : null, scenario: typeof o.scenario === 'string' ? o.scenario.slice(0, 40) : '', anchors: introDefaultAnchors() };
   if (o.anchors && typeof o.anchors === 'object') ['head', 'arm', 'body', 'leg'].forEach(k => { const a = o.anchors[k]; if (a && typeof a === 'object') out.anchors[k] = { x: num(a.x, 0, 1, out.anchors[k].x), y: num(a.y, 0, 1, out.anchors[k].y) }; });
   return out;
 }
@@ -853,7 +858,7 @@ function introApplyToControls() {
   if (!ov || !introState) return;
   const set = (id, v) => { const e = ov.querySelector(id); if (e) e.value = v; };
   set('#intro-ps', Math.round(introState.ps * 100)); set('#intro-px', Math.round(introState.px * 100)); set('#intro-py', Math.round(introState.py * 100));
-  set('#intro-scenario', introState.scenario || '');
+  set('#intro-scenario', introState.scenario || ''); set('#intro-self', introState.selfIntro || '');
   { const bk = introState.bk || (introState.bk = { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 });
     const c = ov.querySelector('#intro-bk-on'); if (c) c.checked = !!bk.on;
     const au = ov.querySelector('#intro-bk-auto'); if (au) au.checked = bk.auto !== false;
@@ -1273,8 +1278,120 @@ function introBodyFit(ctx, st, data, W, H) {
   return res;
 }
 
-// 紹介画像を cv に描く。入りきらない項目があれば、overflow: true を返す
+// 文字・セリフの入力欄を、いまの状態から作り直す
+function introTxtRefresh() {
+  const box = document.getElementById('intro-txt-list');
+  if (!box || !introState) return;
+  const list = introState.txts || (introState.txts = []);
+  const sel = (o, k, opts) => `<select data-k="${k}">${opts.map(([v, n]) => `<option value="${v}"${o[k] === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+  box.innerHTML = list.map((o, i) => `<div class="intro-txt-row" data-i="${i}" style="border:1px solid #444;border-radius:6px;padding:6px;margin-top:6px;">
+    <textarea data-k="t" rows="2" maxlength="200" placeholder="セリフや文字（改行できます）" style="width:100%;box-sizing:border-box;">${escapeHtml(o.t)}</textarea>
+    <div>左右 <input type="range" data-k="x" min="0" max="100" value="${Math.round(o.x * 100)}" style="vertical-align:middle;width:60%;"></div>
+    <div>上下 <input type="range" data-k="y" min="0" max="100" value="${Math.round(o.y * 100)}" style="vertical-align:middle;width:60%;"></div>
+    <div>大きさ <input type="range" data-k="size" min="16" max="140" value="${o.size}" style="vertical-align:middle;width:55%;"></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;">
+      ${sel(o, 'style', [['bubble', '吹き出し'], ['box', '帯'], ['plain', '文字だけ']])}
+      ${sel(o, 'color', [['white', '白'], ['bone', '骨色'], ['red', '赤'], ['black', '黒']])}
+      <label><input type="checkbox" data-k="vert"${o.vert ? ' checked' : ''}> たて書き</label>
+      <button type="button" class="sec intro-txt-del">消す</button>
+    </div></div>`).join('');
+  const add = document.getElementById('intro-txt-add');
+  if (add) add.disabled = list.length >= INTRO_TXT_MAX;
+}
+function introTxtWire(ov) {
+  const box = ov.querySelector('#intro-txt-list'), add = ov.querySelector('#intro-txt-add');
+  if (!box || !add) return;
+  add.addEventListener('click', () => {
+    if (!introState) return;
+    if (!introState.txts) introState.txts = [];
+    if (introState.txts.length >= INTRO_TXT_MAX) { introSetStatus(`文字は最大${INTRO_TXT_MAX}つまでです`, true); return; }
+    introState.txts.push(introTxtNew()); introTxtRefresh(); introSaveCharSettings(); introRenderSoon();
+    const ta = box.querySelector('.intro-txt-row:last-child textarea'); if (ta) ta.focus();
+  });
+  const upd = e => {
+    const row = e.target.closest('.intro-txt-row'); if (!row || !introState) return;
+    const o = introState.txts[Number(row.dataset.i)], k = e.target.dataset.k; if (!o || !k) return;
+    if (k === 't') o.t = e.target.value.slice(0, 200);
+    else if (k === 'x' || k === 'y') o[k] = Number(e.target.value) / 100;
+    else if (k === 'size') o.size = Number(e.target.value);
+    else if (k === 'vert') o.vert = !!e.target.checked;
+    else o[k] = e.target.value;
+    introSaveCharSettings(); introRenderSoon();
+  };
+  box.addEventListener('input', upd); box.addEventListener('change', upd);
+  box.addEventListener('click', e => {
+    if (!e.target.classList.contains('intro-txt-del')) return;
+    const row = e.target.closest('.intro-txt-row'); if (!row || !introState) return;
+    introState.txts.splice(Number(row.dataset.i), 1); introTxtRefresh(); introSaveCharSettings(); introRenderSoon();
+  });
+}
+// 画像に、自由に入れる文字・セリフ(最大6つ)。形：吹き出し／帯／文字だけ。位置は、中心を画像の割合で指す
+const INTRO_TXT_MAX = 6;
+const INTRO_TXT_COLORS = { white: '#ffffff', bone: '#eadfcf', red: '#d23a3a', black: '#111111' };
+function introTxtNew() { return { t: '', x: 0.5, y: 0.5, size: 48, color: 'white', style: 'bubble', vert: false }; }
+function introTxtClean(list) {
+  const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : d;
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, INTRO_TXT_MAX).filter(o => o && typeof o === 'object').map(o => ({
+    t: typeof o.t === 'string' ? o.t.slice(0, 200) : '', x: num(o.x, 0, 1, 0.5), y: num(o.y, 0, 1, 0.5), size: num(o.size, 16, 140, 48),
+    color: INTRO_TXT_COLORS[o.color] ? o.color : 'white', style: ['bubble', 'box', 'plain'].includes(o.style) ? o.style : 'bubble', vert: o.vert === true
+  }));
+}
+function introDrawTexts(ctx, W, H, st) {
+  const F = INTRO_FONT;
+  (st.txts || []).forEach(o => {
+    try {
+      if (!o || !String(o.t || '').trim()) return;
+      const size = o.size, font = `bold ${size}px ${F}`;
+      let lines, bw, bh, lh = Math.round(size * 1.35);
+      const padX = o.style === 'plain' ? 0 : size * 0.6, padY = o.style === 'plain' ? 0 : size * 0.45;
+      let cols = null;
+      if (o.vert) {
+        // たて書き：改行ごとに1列。右から左へ。1列は、画像の高さの8割まで
+        const maxLen = Math.max(1, Math.floor(H * 0.8 / size));
+        cols = [];
+        String(o.t).split('\n').forEach(par => { const a = Array.from(par); if (!a.length) cols.push([]); for (let i = 0; i < a.length; i += maxLen) cols.push(a.slice(i, i + maxLen)); });
+        cols = cols.slice(0, 12);
+        bw = cols.length * size * 1.25 + padX * 2; bh = Math.max(1, ...cols.map(c => c.length)) * size + padY * 2;
+      } else {
+        lines = introWrap(ctx, o.t, W * 0.8 - padX * 2, font).slice(0, 12);
+        ctx.font = font;
+        bw = Math.max(...lines.map(l => ctx.measureText(l).width)) + padX * 2; bh = lines.length * lh + padY * 2 - (lh - size) * 0.6;
+      }
+      const x = Math.max(bw / 2, Math.min(W - bw / 2, o.x * W)), y = Math.max(bh / 2, Math.min(H - bh / 2, o.y * H));
+      const bx = x - bw / 2, by = y - bh / 2;
+      ctx.save();
+      const dark = o.color === 'black';
+      if (o.style === 'bubble') {
+        ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.strokeStyle = '#222'; ctx.lineWidth = 3;
+        introRoundRect(ctx, bx, by, bw, bh, Math.min(28, size * 0.6)); ctx.fill(); ctx.stroke();
+      } else if (o.style === 'box') {
+        ctx.fillStyle = 'rgba(20,10,12,.82)'; ctx.strokeStyle = '#8b1a1a'; ctx.lineWidth = 3;
+        introRoundRect(ctx, bx, by, bw, bh, 6); ctx.fill(); ctx.stroke();
+      }
+      const tc = o.style === 'bubble' ? (o.color === 'white' ? '#111' : INTRO_TXT_COLORS[o.color]) : INTRO_TXT_COLORS[o.color];
+      ctx.font = font; ctx.fillStyle = tc; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+      if (o.style === 'plain') { ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(4, size * 0.16); ctx.strokeStyle = dark ? 'rgba(255,255,255,.9)' : 'rgba(0,0,0,.85)'; }
+      const put = (ch, tx, ty) => { if (o.style === 'plain') ctx.strokeText(ch, tx, ty); ctx.fillText(ch, tx, ty); };
+      if (cols) {
+        ctx.textAlign = 'center';
+        cols.forEach((c, ci) => { const cx = bx + bw - padX - size * 0.625 - ci * size * 1.25; c.forEach((ch, i) => put(ch, cx, by + padY + size * 0.85 + i * size)); });
+      } else {
+        lines.forEach((l, i) => put(l, bx + padX, by + padY + size * 0.95 + i * lh));
+      }
+      ctx.restore();
+      if (st.occ) st.occ.push({ x: bx, y: by, w: bw, h: bh });
+    } catch (e) { /* この文字だけ描けなかった。ほかは描く */ }
+  });
+}
+// 紹介画像を描く(本体のあとに、文字・セリフを重ねる)
 function introDraw(cv, st, data) {
+  const r = introDrawMain(cv, st, data);
+  try { introDrawTexts(cv.getContext('2d'), cv.width, cv.height, st); } catch (e) { /* 文字が描けなくても、画像は出す */ }
+  return r;
+}
+// 紹介画像の本体を cv に描く。入りきらない項目があれば、overflow: true を返す
+function introDrawMain(cv, st, data) {
   const L = INTRO_LAYOUTS[st.layout] || INTRO_LAYOUTS.v;
   const W = L.w, H = L.h;
   cv.width = W; cv.height = H;
@@ -1365,7 +1482,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, bk: { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, txts: [], selfIntro: '', bk: { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -1398,6 +1515,8 @@ function openIntroImage() {
       </div>
       <div style="${h}">シナリオ名（空なら載せません）</div>
       <input type="text" id="intro-scenario" maxlength="40" placeholder="例：深潮のハロウポート" style="width:100%;box-sizing:border-box;">
+      <div style="${h}">自己紹介（空なら載せません。300字まで。パネルの下に出ます）</div>
+      <textarea id="intro-self" rows="3" maxlength="300" placeholder="例：深潮の港で目を覚ました人形。口数は少ないが、仲間のことをよく見ている。" style="width:100%;box-sizing:border-box;"></textarea>
       <div style="${h}">背景</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">${sw}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
@@ -1421,6 +1540,10 @@ function openIntroImage() {
         <label style="${lab}"><input type="checkbox" id="intro-flip"> 左右を反転する</label>
         <button type="button" class="sec" id="intro-pos-reset">位置をもどす</button>
         <label id="intro-bfit-box" style="${lab}display:none;"><input type="checkbox" id="intro-bfit" checked> 人体図：札に重ならないよう、立ち絵と札の大きさを自動で合わせる</label>
+        <details id="intro-txt-box" style="margin-top:8px;"><summary style="cursor:pointer;color:#9fd8ff;">文字・セリフを入れる（最大6つ）</summary>
+          <div id="intro-txt-list"></div>
+          <button type="button" class="sec" id="intro-txt-add" style="margin-top:6px;">＋ 文字を足す</button>
+        </details>
         <details id="intro-bk-box" style="margin-top:8px;"><summary style="cursor:pointer;color:#9fd8ff;">後ろに、薄く大きな立ち絵を置く（飾り）</summary>
           <label style="${lab}"><input type="checkbox" id="intro-bk-on"> 後ろに置く</label>
           <label style="${lab}"><input type="checkbox" id="intro-bk-auto" checked> 大きさと位置を、自動で合わせる</label>
@@ -1501,7 +1624,8 @@ function openIntroImage() {
   const ch = introLoadCharSettings();
   let pk = '';
   if (ch) {
-    Object.assign(introState, { ps: ch.ps, px: ch.px, py: ch.py, flip: ch.flip, anchors: ch.anchors, scenario: ch.scenario, bFit: ch.bFit, bk: ch.bk || introState.bk });
+    Object.assign(introState, { ps: ch.ps, px: ch.px, py: ch.py, flip: ch.flip, anchors: ch.anchors, scenario: ch.scenario, bFit: ch.bFit, txts: ch.txts || [], selfIntro: ch.selfIntro || '', bk: ch.bk || introState.bk });
+    introTxtRefresh();
     introApplyToControls();
     pk = ch.pKey;
   }
@@ -1568,6 +1692,7 @@ function introWire(ov, saved) {
   const q = s => ov.querySelector(s);
   ov.addEventListener('click', e => { if (e.target === ov) introCloseDialog(); });
   q('#intro-cancel').onclick = introCloseDialog;
+  q('#intro-self').addEventListener('input', e => { introState.selfIntro = e.target.value.slice(0, 300); introRenderSoon(); });
   q('#intro-scenario').addEventListener('input', e => { introState.scenario = e.target.value.slice(0, 40); introRenderSoon(); });
   ov.querySelectorAll('input[name="intro-layout"]').forEach(r => r.addEventListener('change', () => { introState.layout = r.value; introState.faces.forEach(f => { f.pos = null; }); introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   ov.querySelectorAll('.intro-sw').forEach(b => b.addEventListener('click', () => { introState.bg = b.dataset.bg; introState.bgImg = null; introState.fileError = ''; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
@@ -1608,6 +1733,7 @@ function introWire(ov, saved) {
   };
   q('#intro-bfit').addEventListener('change', e => { introState.bFit = !!e.target.checked; introRenderSoon(); });
   [['a', 'a', 100], ['s', 's', 100], ['x', 'x', 100], ['y', 'y', 100]].forEach(([id, k, d]) => q('#intro-bk-' + id).addEventListener('input', e => { introState.bk[k] = Number(e.target.value) / d; introRenderSoon(); }));
+  introTxtWire(ov);
   q('#intro-bk-auto').addEventListener('change', e => { introState.bk.auto = !!e.target.checked; q('#intro-bk-manual').style.display = introState.bk.auto ? 'none' : ''; introRenderSoon(); });
   q('#intro-bk-on').addEventListener('change', e => { introState.bk.on = !!e.target.checked; introRenderSoon(); });
   q('#intro-flip').addEventListener('change', e => { introState.flip = !!e.target.checked; introRenderSoon(); });
