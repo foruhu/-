@@ -217,9 +217,8 @@ function openGroupImageOptions() {
     <div style="color:#f0a0a0;font-weight:bold;margin-bottom:8px;">📚 卓まとめ画像</div>
     <div style="font-size:.78rem;color:#aaa;margin-bottom:6px;">1枚に並べるキャラクターを選んでください（2〜${GROUP_IMG_MAX}人）。<span id="grp-count"></span></div>
     <div id="grp-list" style="max-height:36vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${list || '<div style="color:#888;font-size:.78rem;">保存済みのキャラクターはありません。下の欄で、他の人の共有を足せます</div>'}</div>
-    <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人のシートを足す（共有URL・閲覧用URL・共有コードを貼る。何人ぶんでも、1行ずつ貼れます）</div>
-    <textarea id="grp-paste" rows="3" enterkeyhint="enter" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…#tok=…（改行で区切って、まとめて貼れます）" style="width:100%;box-sizing:border-box;font-size:16px;"></textarea>
-    <div style="margin-top:6px;"><button type="button" class="sec" id="grp-addbtn" style="white-space:nowrap;flex-shrink:0;min-width:5.5em;">足す</button></div>
+    <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人のシートを足す（共有URL・閲覧用URL・共有コード）</div>
+    <div><button type="button" class="sec" id="grp-pastebtn" style="white-space:nowrap;">＋ 他の人のシートを足す…</button></div>
     <div style="font-size:.74rem;color:#888;margin-top:4px;">足したシートは、保存せず、この画面を閉じると消えます。相手の了解を取ってから使ってください</div>
     ${others.length ? `<div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人の立ち絵（相手が許可したもの）を、上に並べる</div><div style="max-height:18vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${others.map(o => `<label style="display:block;margin:3px 0;"><input type="checkbox" class="grp-oth" value="${escapeHtml(o.id)}"> ${escapeHtml(o.name)}</label>`).join('')}</div>` : ''}
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">配色</div>
@@ -261,7 +260,9 @@ function openGroupImageOptions() {
     list.appendChild(row);
   };
   const addFromPaste = async () => {
-    const msg = ov.querySelector('#grp-msg'), ta = ov.querySelector('#grp-paste'), btn = ov.querySelector('#grp-addbtn');
+    const pov = document.getElementById('grp-paste-ov');
+    if (!pov) return;
+    const msg = pov.querySelector('#grp-pmsg'), ta = pov.querySelector('#grp-paste'), btn = pov.querySelector('#grp-addbtn');
     const items = parseShareInput(ta.value);
     if (!items.length) { msg.textContent = '共有URL・閲覧用URL・共有コードを貼ってください'; return; }
     btn.disabled = true;
@@ -290,9 +291,29 @@ function openGroupImageOptions() {
     } finally { btn.disabled = false; }
     ta.value = failed.length ? items.filter(it => failed.some(f => f.startsWith(String(it.raw).slice(0, 24)))).map(it => it.raw).join('\n') : '';
     msg.textContent = (added ? `${added}人を足しました。` : '') + (failed.length ? `読み込めなかったもの：${failed.join(' / ')}` : '');
+    const mainMsg = ov.querySelector('#grp-msg'); if (mainMsg && added) mainMsg.textContent = `${added}人を足しました（一覧の下の方に出ます）`;
+    if (added && !failed.length) pov.remove();     // 全部読めたら、小さい画面は閉じる
     upd();
   };
-  ov.querySelector('#grp-addbtn').onclick = addFromPaste;
+  // 貼り付けは、短い別の画面で行う(長い画面の中で入力欄を出すと、iPhoneで画面が勝手に動くため)
+  ov.querySelector('#grp-pastebtn').onclick = () => {
+    if (document.getElementById('grp-paste-ov')) return;
+    const pov = document.createElement('div');
+    pov.id = 'grp-paste-ov';
+    pov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:10002;padding:12px 16px;overflow-y:auto;';
+    pov.innerHTML = `<div style="max-width:380px;margin:0 auto;background:#18181c;border:1.5px solid #8b0000;border-radius:10px;padding:12px;color:#eee;">
+      <div style="color:#f0a0a0;font-weight:bold;margin-bottom:6px;">他の人のシートを足す</div>
+      <div style="font-size:.76rem;color:#aaa;margin-bottom:6px;">共有URL・閲覧用URL・共有コードを貼ってください。何人ぶんでも、1行ずつ貼れます</div>
+      <textarea id="grp-paste" rows="3" enterkeyhint="enter" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…#tok=…" style="width:100%;box-sizing:border-box;font-size:16px;"></textarea>
+      <div id="grp-pmsg" style="color:#ffcf70;font-size:.78rem;min-height:1.2em;margin-top:6px;"></div>
+      <div style="display:flex;gap:8px;margin-top:6px;justify-content:flex-end;">
+        <button type="button" class="sec" id="grp-pclose" style="white-space:nowrap;">閉じる</button>
+        <button type="button" id="grp-addbtn" style="white-space:nowrap;min-width:5.5em;">足す</button>
+      </div></div>`;
+    document.body.appendChild(pov); lockOverlayForKeyboard(pov);
+    pov.querySelector('#grp-pclose').onclick = () => pov.remove();
+    pov.querySelector('#grp-addbtn').onclick = addFromPaste;
+  };
   ov.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('.grp-xdel'); if (!b) return;
     e.preventDefault();
