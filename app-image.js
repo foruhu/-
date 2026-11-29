@@ -190,6 +190,7 @@ const GROUP_SHOW_ITEMS = [['appearance', '外見(年齢・身長など)'], ['ps'
 const GROUP_PRESET_BATTLE = { appearance: false, ps: false, hint: true, miren: true, memory: false, skills: true, parts: true, memo: false };
 const GROUP_PRESET_ALL = { appearance: true, ps: true, hint: true, miren: true, memory: true, skills: true, parts: true, memo: true };
 const GROUP_PREF_KEY = 'necro_group_show';
+const GROUP_COLS_KEY = 'necro_group_cols';
 function openGroupImageOptions() {
   if (document.getElementById('grp-opt-overlay')) return;
   const sheets = getSavedSheets();
@@ -209,6 +210,8 @@ function openGroupImageOptions() {
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">配色</div>
     <label style="display:block;margin:2px 0;"><input type="radio" name="grp-theme" value="dark" checked> 暗い背景</label>
     <label style="display:block;margin:2px 0;"><input type="radio" name="grp-theme" value="light"> 白い背景（印刷・資料向け）</label>
+    <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">列の数（高さがちがうシートは、すき間があかないように並べます）</div>
+    <select id="grp-cols" aria-label="列の数"><option value="0">おまかせ（1人：1列／2〜4人：2列／5人以上：3列）</option><option value="1">1列（縦に長く並べる。スマホで文字が読みやすい）</option><option value="2">2列</option><option value="3">3列</option></select>
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">内容（載せる項目を選べます。名前・行動値・強化値はいつも載ります）</div>
     <div style="margin:2px 0 4px;"><button type="button" class="sec" id="grp-preset-battle">戦闘用にする</button> <button type="button" class="sec" id="grp-preset-all">すべてにする</button></div>
     ${GROUP_SHOW_ITEMS.map(([k, n]) => `<label style="display:inline-block;margin:2px 10px 2px 0;"><input type="checkbox" class="grp-show" data-k="${k}"> ${n}</label>`).join('')}
@@ -224,6 +227,7 @@ function openGroupImageOptions() {
   let lastShow = null;
   try { lastShow = JSON.parse(localStorage.getItem(GROUP_PREF_KEY) || 'null'); } catch (e) { lastShow = null; }
   showSet(lastShow && typeof lastShow === 'object' ? lastShow : GROUP_PRESET_BATTLE);
+  try { const sc = ov.querySelector('#grp-cols'); const v = localStorage.getItem(GROUP_COLS_KEY); if (['0', '1', '2', '3'].includes(v)) sc.value = v; } catch (e) { /* なくても使える */ }
   ov.querySelector('#grp-preset-battle').onclick = () => showSet(GROUP_PRESET_BATTLE);
   ov.querySelector('#grp-preset-all').onclick = () => showSet(GROUP_PRESET_ALL);
   const upd = () => { const n = ov.querySelectorAll('.grp-chk:checked').length; ov.querySelector('#grp-count').textContent = `（${n}人 選択中）`; };
@@ -244,6 +248,8 @@ function openGroupImageOptions() {
     const show = {};
     ov.querySelectorAll('.grp-show').forEach(c => { show[c.dataset.k] = c.checked; });
     try { localStorage.setItem(GROUP_PREF_KEY, JSON.stringify(show)); } catch (e) { /* 覚えられなくても使える */ }
+    const cols = Number(ov.querySelector('#grp-cols').value) || 0;
+    try { localStorage.setItem(GROUP_COLS_KEY, String(cols)); } catch (e) { /* 覚えられなくても使える */ }
     const battle = GROUP_SHOW_ITEMS.every(([k]) => !!show[k] === !!GROUP_PRESET_BATTLE[k]);   // 「戦闘用」と同じ選び方なら、ファイル名に「戦闘用」を付ける
     ov.querySelector('#grp-msg').textContent = '画像を作っています…';
     // 「画像を作っています」を先に描画してから、重い処理を始める
@@ -258,7 +264,7 @@ function openGroupImageOptions() {
           try { oth.push({ name: o.name, credit: o.credit || '', img: await introLoadImage(o.src) }); } catch (e3) { skipped.push(o.name); }
         }
         if (skipped.length) ov.querySelector('#grp-msg').textContent = `立ち絵を読み込めなかったので、飛ばしました：${skipped.join('、')}`;
-        okDone = await exportGroupImage(sel, { theme, battle, show, others: oth });
+        okDone = await exportGroupImage(sel, { theme, battle, show, cols, others: oth });
       } catch (e) { okDone = false; }
       // 保存の操作まで済んだときだけ閉じる(失敗したときは、画面を残して理由を出す)
       if (okDone) close(); else { const m = ov.querySelector('#grp-msg'); if (m) m.textContent = '画像を作れませんでした。人数を減らして、もう一度お試しください'; }
@@ -291,16 +297,23 @@ function exportGroupImage(ids, opts) {
   }
   try {
     const n = parts.length;
-    const cols = n <= 1 ? 1 : (n <= 4 ? 2 : 3);
+    const auto = n <= 1 ? 1 : (n <= 4 ? 2 : 3);
+    const cols = Math.max(1, Math.min(n, [1, 2, 3].includes(opts.cols) ? opts.cols : auto));
     const gap = 16;
-    const rows = Math.ceil(n / cols);
     const cw = parts[0].cv.width;
-    const rowH = [];
-    for (let r = 0; r < rows; r++) rowH.push(Math.max(...parts.slice(r * cols, r * cols + cols).map(p => p.cv.height)));
+    // 高さがちがうシートの間に、すき間があかないよう、いちばん低い列に順番に積んでいく
+    const colH = new Array(cols).fill(0), place = [];
+    parts.forEach(p => {
+      let c = 0;
+      for (let i = 1; i < cols; i++) if (colH[i] < colH[c]) c = i;
+      place.push({ c, y: colH[c] });
+      colH[c] += p.cv.height + gap;
+    });
+    const bodyH = Math.max(...colH);
     const TW = cols * cw + (cols + 1) * gap;
     const oth = Array.isArray(opts.others) ? opts.others.slice(0, 8) : [];
     const SH = oth.length ? (oth.some(o => o.credit) ? 446 : 420) : 0;                      // 他の人の立ち絵を並べる帯の高さ
-    const TH = rowH.reduce((a, b) => a + b, 0) + (rows + 1) * gap + (SH ? SH + gap : 0);
+    const TH = bodyH + gap + (SH ? SH + gap : 0);
     // ブラウザのキャンバスの上限を超えないよう、大きすぎるときは縮める
     const k = Math.min(1, 16000 / TH, 16000 / TW, Math.sqrt(16000000 / (TW * TH)));
     if (k < 0.3) throw new Error('画像が大きすぎます。人数を減らしてください');
@@ -330,14 +343,9 @@ function exportGroupImage(ids, opts) {
       ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
       y += SH + gap;
     }
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const p = parts[r * cols + c];
-        if (!p) continue;
-        ctx.drawImage(p.cv, Math.floor((gap + c * (cw + gap)) * k), Math.floor(y * k), Math.floor(p.cv.width * k), Math.floor(p.cv.height * k));
-      }
-      y += rowH[r] + gap;
-    }
+    parts.forEach((p, i) => {
+      ctx.drawImage(p.cv, Math.floor((gap + place[i].c * (cw + gap)) * k), Math.floor((y + place[i].y) * k), Math.floor(p.cv.width * k), Math.floor(p.cv.height * k));
+    });
     return savePngCanvas(cv, '卓まとめ_' + n + '人' + (opts.battle ? '_戦闘用' : '') + '.png'); // 保存の操作が済んでから、呼び出し側が画面を閉じる
   } catch (err) {
     alert('卓まとめ画像を作れませんでした。\n（' + (err && err.message ? err.message : err) + '）');
