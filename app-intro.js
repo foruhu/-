@@ -161,13 +161,29 @@ function introDrawBackground(ctx, W, H, st) {
     ctx.stroke();
   }
 }
+// 後ろに、薄く大きく置く立ち絵(飾り)。主な立ち絵と同じ絵・同じ向きで、位置と大きさを変えられる
+function introDrawBackBackdrop(ctx, W, H, st) {
+  const bk = st.bk, im = st.pImg;
+  if (!bk || !bk.on || !im) return;
+  const iw = im.naturalWidth, ih = im.naturalHeight;
+  const base = Math.min(H / ih, W / iw);
+  const s = base * (bk.s || 1.6);
+  const cx = W / 2 + (bk.x || 0) * W, bottom = H + (bk.y || 0) * H;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0.02, Math.min(0.8, bk.a == null ? 0.18 : bk.a));
+  ctx.translate(cx, bottom);
+  if (st.flip) ctx.scale(-1, 1);
+  ctx.drawImage(im, -iw * s / 2, -ih * s, iw * s, ih * s);
+  ctx.restore();
+}
+
 function introDrawPortrait(ctx, W, H, st) {
   const im = st.pImg;
   if (!im) return;
   const iw = im.naturalWidth, ih = im.naturalHeight;
   const lay = st.layout;
   const base = lay === 'v' ? Math.min(H * 0.95 / ih, W / iw) : lay === 'b' ? Math.min(H * 0.70 / ih, W * 0.62 / iw) : Math.min(H / ih, W * 0.5 / iw);
-  const s = base * st.ps;
+  const s = base * st.ps * (lay === 'b' && st._fit ? st._fit : 1);
   const cx = (lay === 'h' ? W * 0.27 : W / 2) + st.px * W;
   const bottom = (lay === 'b' ? H * 0.78 : H) + st.py * H;
   ctx.save();
@@ -412,10 +428,8 @@ function introDrawHeader(ctx, W, st, data) {
 }
 
 // 人体図の型：立ち絵のまわりに、頭・腕・胴・脚の札(マニューバ名)を置き、線で立ち絵につなぐ。下に、行動値・スキル・未練を載せる
-function introDrawBodyLayout(ctx, st, data, W, H) {
-  const F = INTRO_FONT;
-  // シナリオ名・名前・クラス(画像の上に直接書く)
-  introDrawHeader(ctx, W, st, data);
+// 人体図の、下のパネルと、頭・腕・胴・脚の札の大きさ・位置を求める(描かない)。widths で、札ごとの幅を指定できる(既定は380)
+function introBodyGeom(ctx, st, data, W, H, widths) {
   // 下のパネル(行動値・強化値・スキル・未練。マニューバは札にあるので載せない)。札を下にはみ出させないため、大きさを先に決める
   const st2 = Object.assign({}, st, { show: Object.assign({}, st.show, { parts: false }) });
   const PAD = 30, pw = W - 80, px = 40, maxH = 340, iw = pw - PAD * 2;
@@ -427,32 +441,13 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
   const overflow = built.h + PAD * 2 > maxH;
   const ph = Math.min(maxH, Math.round(built.h + PAD * 2));
   const py = H - 40 - ph;
-  if (st.occ) st.occ.push({ x: px, y: py, w: pw, h: ph });
-  // 札
+  const rh = 46, hh = 64, nfz = 27, npad = 16;
+  const ncards = [];
   if (st.show.parts) {
-    const cw = 300, pad = 18, fz = 27, lh = Math.round(fz * 1.4);
-    const specs = [['頭', 'head', 'L', 0.17], ['腕', 'arm', 'R', 0.29], ['胴', 'body', 'L', 0.43], ['脚', 'leg', 'R', 0.57]];
-    const cards = [];
-    specs.forEach(([lab, key, side, ty]) => {
-      const g = data.parts.find(p => p.label === lab);
-      if (!g) return;
-      const total = g.names.length;
-      let lines = [];
-      for (let n = total; n >= 1; n--) {
-        lines = introWrap(ctx, g.names.slice(0, n).join('・') + (n < total ? `…ほか${total - n}件` : ''), cw - pad * 2, `${fz}px ${F}`);
-        if (lines.length <= 5) break;
-      }
-      const h = pad * 2 + 62 + lines.length * lh;
-      const x = side === 'L' ? 36 : W - 36 - cw;
-      cards.push({ lab, key, side, lines, x, y: Math.round(ty * H), w: cw, h });
-    });
-    const anchors = st.anchors || introDefaultAnchors();
-    const BONE = '#eadfcf', BONE2 = '#c9b8a0', RED = '#8b1a1a', THREAD = '#b01c1c';
-    const rh = 46, hh = 64, nfz = 27;
     const rowsOf = g => g.items && g.items.length ? g.items : g.names.map(n => ({ name: n, timing: '', broken: /^×/.test(n) }));     // パーツは、全部載せる
-    const ncw = 380, npad = 16, GAP = 14, TOPM = 130, BOTM = H - py + 16;     // 上は題名、下はパネルに重ならないようにする
-    const ncards = [];
+    const ncw = 380, GAP = 14, TOPM = 130, BOTM = H - py + 16;     // 上は題名、下はパネルに重ならないようにする
     const sideSpecs = { L: [['頭', 'head', 0.17], ['胴', 'body', 0.43]], R: [['腕', 'arm', 0.29], ['脚', 'leg', 0.57]] };
+    const cwOf = key => (widths && widths[key]) || ncw;
     ['L', 'R'].forEach(side => {
       const list = [];
       sideSpecs[side].forEach(([lab, key, ty]) => {
@@ -479,9 +474,27 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
       const over = prevBottom - (H - BOTM);
       placed.forEach(p => {
         const y = Math.max(TOPM, p.y - Math.max(0, over));
-        ncards.push({ lab: p.c.lab, key: p.c.key, side, rows: p.c.rows, x: side === 'L' ? 30 : W - 30 - ncw, y, w: ncw, h: p.h });
+        ncards.push({ lab: p.c.lab, key: p.c.key, side, rows: p.c.rows, x: side === 'L' ? 30 : W - 30 - cwOf(p.c.key), y, w: cwOf(p.c.key), h: p.h });
       });
     });
+  }
+  return { built, overflow, ph, py, px, pw, PAD, ncards, rh, hh, nfz, npad };
+}
+function introDrawBodyLayout(ctx, st, data, W, H) {
+  const F = INTRO_FONT;
+  // シナリオ名・名前・クラス(画像の上に直接書く)
+  introDrawHeader(ctx, W, st, data);
+  // 札とパネルの大きさ・位置(introDraw で、立ち絵の大きさを決めるときに求めたものがあれば、それを使う)
+  const G = st._geom || introBodyGeom(ctx, st, data, W, H);
+  const { built, overflow, ph, py, px, pw, PAD } = G;
+  if (st.occ) st.occ.push({ x: px, y: py, w: pw, h: ph });
+  if (st.show.parts) {
+    const ncards = G.ncards, rh = G.rh, hh = G.hh, nfz = G.nfz, npad = G.npad;
+    // 立ち絵を自動で縮めたときは、糸の先も、立ち絵の足元を中心に、同じ割合で寄せる
+    const anchors0 = st.anchors || introDefaultAnchors(), fit = st._fit || 1, anchors = {};
+    { const pcx = W / 2 + st.px * W, pbt = H * 0.78 + st.py * H;
+      Object.keys(anchors0).forEach(k => { const a0 = anchors0[k]; anchors[k] = fit === 1 ? a0 : { x: (pcx + (a0.x * W - pcx) * fit) / W, y: (pbt + (a0.y * H - pbt) * fit) / H }; }); }
+    const BONE = '#eadfcf', BONE2 = '#c9b8a0', RED = '#8b1a1a', THREAD = '#b01c1c';
     if (st.occ) ncards.forEach(c => st.occ.push({ x: c.x, y: c.y, w: c.w, h: c.h }));
     // 糸(札の端から、途中でくるんと輪を作って、立ち絵の指す場所まで。先は結び目)
     ctx.save();
@@ -812,7 +825,7 @@ function introSaveCharSettings() {
   if (!introState || introState.restoring) return;
   try {
     const pk = /^[us]\d+$/.test(introState.pKey || '') ? introState.pKey : (introState.pKey === 'n' ? 'n' : '');
-    localStorage.setItem(introCharStoreKey(), JSON.stringify({ pKey: pk, ps: introState.ps, px: introState.px, py: introState.py, flip: !!introState.flip, anchors: introState.anchors, scenario: introState.scenario || '' }));
+    localStorage.setItem(introCharStoreKey(), JSON.stringify({ pKey: pk, ps: introState.ps, px: introState.px, py: introState.py, bFit: introState.bFit !== false, bk: introState.bk, flip: !!introState.flip, anchors: introState.anchors, scenario: introState.scenario || '' }));
   } catch (e) { /* 残せなくても、使うには困らない */ }
 }
 function introLoadCharSettings() {
@@ -820,7 +833,7 @@ function introLoadCharSettings() {
   try { o = JSON.parse(localStorage.getItem(introCharStoreKey()) || 'null'); } catch (e) { o = null; }
   if (!o || typeof o !== 'object') return null;
   const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : d;
-  const out = { pKey: /^([us]\d+|n)$/.test(o.pKey || '') ? o.pKey : '', ps: num(o.ps, 0.5, 2, 1), px: num(o.px, -0.5, 0.5, 0), py: num(o.py, -0.5, 0.5, 0), flip: o.flip === true, scenario: typeof o.scenario === 'string' ? o.scenario.slice(0, 40) : '', anchors: introDefaultAnchors() };
+  const out = { pKey: /^([us]\d+|n)$/.test(o.pKey || '') ? o.pKey : '', ps: num(o.ps, 0.5, 2, 1), px: num(o.px, -0.5, 0.5, 0), py: num(o.py, -0.5, 0.5, 0), flip: o.flip === true, bFit: o.bFit !== false, bk: (o.bk && typeof o.bk === 'object') ? { on: o.bk.on === true, a: num(o.bk.a, 0.05, 0.6, 0.18), s: num(o.bk.s, 1, 4, 1.6), x: num(o.bk.x, -1, 1, 0), y: num(o.bk.y, -1, 1, 0) } : null, scenario: typeof o.scenario === 'string' ? o.scenario.slice(0, 40) : '', anchors: introDefaultAnchors() };
   if (o.anchors && typeof o.anchors === 'object') ['head', 'arm', 'body', 'leg'].forEach(k => { const a = o.anchors[k]; if (a && typeof a === 'object') out.anchors[k] = { x: num(a.x, 0, 1, out.anchors[k].x), y: num(a.y, 0, 1, out.anchors[k].y) }; });
   return out;
 }
@@ -831,6 +844,10 @@ function introApplyToControls() {
   const set = (id, v) => { const e = ov.querySelector(id); if (e) e.value = v; };
   set('#intro-ps', Math.round(introState.ps * 100)); set('#intro-px', Math.round(introState.px * 100)); set('#intro-py', Math.round(introState.py * 100));
   set('#intro-scenario', introState.scenario || '');
+  { const bk = introState.bk || (introState.bk = { on: false, a: 0.18, s: 1.6, x: 0, y: 0 });
+    const c = ov.querySelector('#intro-bk-on'); if (c) c.checked = !!bk.on;
+    const f = ov.querySelector('#intro-bfit'); if (f) f.checked = introState.bFit !== false;
+    set('#intro-bk-a', Math.round(bk.a * 100)); set('#intro-bk-s', Math.round(bk.s * 100)); set('#intro-bk-x', Math.round(bk.x * 100)); set('#intro-bk-y', Math.round(bk.y * 100)); }
   const fl = ov.querySelector('#intro-flip'); if (fl) fl.checked = !!introState.flip;
   ov.querySelectorAll('input[name="intro-layout"]').forEach(r => { r.checked = r.value === introState.layout; });
   ov.querySelectorAll('.intro-show').forEach(c => { c.checked = !!introState.show[c.dataset.k]; });
@@ -1076,7 +1093,7 @@ function introPortraitRect(W, H, st) {
   const im = st.pImg; if (!im) return null;
   const iw = im.naturalWidth, ih = im.naturalHeight, lay = st.layout;
   const base = lay === 'v' ? Math.min(H * 0.95 / ih, W / iw) : lay === 'b' ? Math.min(H * 0.70 / ih, W * 0.62 / iw) : Math.min(H / ih, W * 0.5 / iw);
-  const s = base * st.ps;
+  const s = base * st.ps * (lay === 'b' && st._fit ? st._fit : 1);
   const cx = (lay === 'h' ? W * 0.27 : W / 2) + st.px * W;
   const bottom = (lay === 'b' ? H * 0.78 : H) + st.py * H;
   return { x: cx - iw * s / 2, y: bottom - ih * s, w: iw * s, h: ih * s };
@@ -1204,6 +1221,46 @@ function introRemoveFace(key) {
   introSyncControls(); introRender();
 }
 
+// 人体図：立ち絵が札に隠れないよう、札の幅と立ち絵の大きさを、順に小さくして、重ならない組み合わせを探す。
+// 立ち絵は、絵のある所(透明でない所)だけで調べる。見つからなければ、重なりが一番少ないものにする
+function introBodyFit(ctx, st, data, W, H) {
+  st._fit = 1; st._geom = null;
+  const res = { fit: 1, geom: null };
+  try {
+    res.geom = introBodyGeom(ctx, st, data, W, H);
+    if (!st.pImg || st.bFit === false || !st.show.parts || !res.geom.ncards.length) return res;
+    const C = 8, GW = Math.ceil(W / C), GH = Math.ceil(H / C);
+    const cv = document.createElement('canvas'); cv.width = GW; cv.height = GH;
+    const c = cv.getContext('2d'); c.scale(GW / W, GH / H);
+    const cands = [];
+    [1, 0.92, 0.84, 0.76, 0.68, 0.6, 0.52].forEach(f => [380, 340, 300, 260, 230].forEach(w => cands.push([f, w])));
+    // 札の文字が切れないよう、札を狭くするより、立ち絵を小さくするほうを先に試す(重ならない組み合わせのうち、ずれが一番少ないもの)
+    const pen = (f, w) => (1 - f) * 100 + (380 - w) * 0.6;
+    cands.sort((p, q) => pen(p[0], p[1]) - pen(q[0], q[1]));
+    let best = null;
+    for (const [f, w] of cands) {
+      const widths = { head: w, body: w, arm: w, leg: w };
+      const g = w === 380 ? res.geom : introBodyGeom(ctx, st, data, W, H, widths);
+      c.clearRect(0, 0, W, H);
+      introDrawPortrait(c, W, H, Object.assign({}, st, { _fit: f }));
+      const d = c.getImageData(0, 0, GW, GH).data;
+      let hit = 0;
+      g.ncards.forEach(r => {
+        const x0 = Math.max(0, Math.floor((r.x - 6) / C)), x1 = Math.min(GW - 1, Math.floor((r.x + r.w + 6) / C));
+        const y0 = Math.max(0, Math.floor((r.y - 6) / C)), y1 = Math.min(GH - 1, Math.floor((r.y + r.h + 6) / C));
+        for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) if (d[(gy * GW + gx) * 4 + 3] > 24) hit++;
+      });
+      // 札の幅を狭くするより、立ち絵を小さくするほうを、少しだけ嫌う(札は読めなくなるため)
+      const cost = hit * 1000 + pen(f, w);
+      if (!best || cost < best.cost) best = { cost, f, g };
+      if (hit === 0) break;
+    }
+    cv.width = 0; cv.height = 0;
+    if (best) { res.fit = best.f; res.geom = best.g; }
+  } catch (e) { res.fit = 1; res.geom = null; }
+  return res;
+}
+
 // 紹介画像を cv に描く。入りきらない項目があれば、overflow: true を返す
 function introDraw(cv, st, data) {
   const L = INTRO_LAYOUTS[st.layout] || INTRO_LAYOUTS.v;
@@ -1214,6 +1271,9 @@ function introDraw(cv, st, data) {
   st.occ = [{ x: W - 260, y: H - 34, w: 260, h: 34 }];     // 札を自動で置くときに避ける場所(文字・パネルなど)。描くたびに作り直す
   if (st.layout !== 'h') { try { st.occ.push({ x: 0, y: 0, w: W, h: 34 + introTitleBlock(ctx, st, data, W - 112, 1).h + 14 }); } catch (e) { st.occ.push({ x: 0, y: 0, w: W, h: 230 }); } }
   introDrawBackground(ctx, W, H, st);
+  st._fit = 1; st._geom = null;
+  if (st.layout === 'b') { const bf = introBodyFit(ctx, st, data, W, H); st._fit = bf.fit; st._geom = bf.geom; }
+  introDrawBackBackdrop(ctx, W, H, st);
   introDrawPortrait(ctx, W, H, st);
   if (st.layout !== 'v') introDrawFaces(ctx, W, H, st);
   if (st.layout === 'b') return introDrawBodyLayout(ctx, st, data, W, H);
@@ -1293,7 +1353,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, bk: { on: false, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -1348,6 +1408,14 @@ function openIntroImage() {
         <div>上下 <input type="range" id="intro-py" min="-50" max="50" step="1" value="0" style="vertical-align:middle;width:60%;"></div>
         <label style="${lab}"><input type="checkbox" id="intro-flip"> 左右を反転する</label>
         <button type="button" class="sec" id="intro-pos-reset">位置をもどす</button>
+        <label id="intro-bfit-box" style="${lab}display:none;"><input type="checkbox" id="intro-bfit" checked> 人体図：札に重ならないよう、立ち絵と札の大きさを自動で合わせる</label>
+        <details id="intro-bk-box" style="margin-top:8px;"><summary style="cursor:pointer;color:#9fd8ff;">後ろに、薄く大きな立ち絵を置く（飾り）</summary>
+          <label style="${lab}"><input type="checkbox" id="intro-bk-on"> 後ろに置く</label>
+          <div>濃さ <input type="range" id="intro-bk-a" min="5" max="60" step="1" value="18" style="vertical-align:middle;width:60%;"></div>
+          <div>大きさ <input type="range" id="intro-bk-s" min="100" max="400" step="5" value="160" style="vertical-align:middle;width:60%;"></div>
+          <div>左右 <input type="range" id="intro-bk-x" min="-100" max="100" step="1" value="0" style="vertical-align:middle;width:60%;"></div>
+          <div>上下 <input type="range" id="intro-bk-y" min="-100" max="100" step="1" value="0" style="vertical-align:middle;width:60%;"></div>
+        </details>
       </div>
       <details id="intro-anchor-box" style="display:none;margin-top:8px;font-size:.82rem;"><summary style="cursor:pointer;color:#9fd8ff;">人体図の線の先を動かす（立ち絵に合わせる）</summary>
         ${[['head', '頭'], ['arm', '腕'], ['body', '胴'], ['leg', '脚']].map(([k, n]) => `<div style="margin-top:6px;"><b style="color:#9fd8ff;">${n}</b> 左右 <input type="range" class="intro-anc" data-k="${k}" data-ax="x" min="0" max="100" step="1" value="${Math.round(introState.anchors[k].x * 100)}" style="vertical-align:middle;width:30%;"> 上下 <input type="range" class="intro-anc" data-k="${k}" data-ax="y" min="0" max="100" step="1" value="${Math.round(introState.anchors[k].y * 100)}" style="vertical-align:middle;width:30%;"></div>`).join('')}
@@ -1418,7 +1486,7 @@ function openIntroImage() {
   const ch = introLoadCharSettings();
   let pk = '';
   if (ch) {
-    Object.assign(introState, { ps: ch.ps, px: ch.px, py: ch.py, flip: ch.flip, anchors: ch.anchors, scenario: ch.scenario });
+    Object.assign(introState, { ps: ch.ps, px: ch.px, py: ch.py, flip: ch.flip, anchors: ch.anchors, scenario: ch.scenario, bFit: ch.bFit, bk: ch.bk || introState.bk });
     introApplyToControls();
     pk = ch.pKey;
   }
@@ -1442,6 +1510,7 @@ function introSyncControls() {
   ov.querySelector('#intro-ps-v').textContent = Math.round(introState.ps * 100) + '%';
   ov.querySelectorAll('.intro-th').forEach(b => { b.style.borderColor = (introState.pKey === b.dataset.key) ? '#fff' : '#555'; });
   ov.querySelector('#intro-anchor-box').style.display = (introState.layout === 'b' && introState.show.parts) ? '' : 'none';
+  { const bb = ov.querySelector('#intro-bfit-box'); if (bb) bb.style.display = (introState.layout === 'b' && introState.show.parts) ? '' : 'none'; }
   const fbox = ov.querySelector('#intro-f-files');
   if (fbox) {
     fbox.innerHTML = '';
@@ -1522,9 +1591,12 @@ function introWire(ov, saved) {
     ov.querySelectorAll('.intro-anc').forEach(r => { r.value = Math.round(introState.anchors[r.dataset.k][r.dataset.ax] * 100); });
     introRenderSoon();
   };
+  q('#intro-bfit').addEventListener('change', e => { introState.bFit = !!e.target.checked; introRenderSoon(); });
+  [['a', 'a', 100], ['s', 's', 100], ['x', 'x', 100], ['y', 'y', 100]].forEach(([id, k, d]) => q('#intro-bk-' + id).addEventListener('input', e => { introState.bk[k] = Number(e.target.value) / d; introRenderSoon(); }));
+  q('#intro-bk-on').addEventListener('change', e => { introState.bk.on = !!e.target.checked; introRenderSoon(); });
   q('#intro-flip').addEventListener('change', e => { introState.flip = !!e.target.checked; introRenderSoon(); });
   q('#intro-pos-reset').onclick = () => {
-    introState.ps = 1; introState.px = 0; introState.py = 0; introState.flip = false;
+    introState.ps = 1; introState.px = 0; introState.py = 0; introState.flip = false; introState.bk = { on: false, a: 0.18, s: 1.6, x: 0, y: 0 }; introApplyToControls();
     q('#intro-ps').value = 100; q('#intro-px').value = 0; q('#intro-py').value = 0; q('#intro-flip').checked = false;
     introSyncControls(); introRenderSoon();
   };
