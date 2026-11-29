@@ -19,7 +19,7 @@ const INTRO_BGS = [
   { id: 'ash', name: '灰', stops: ['#1c1c1f', '#5a5a62'] },
   { id: 'paper', name: '白', stops: ['#f4f1ea', '#cfc7b8'] }
 ];
-const INTRO_SHOW_ITEMS = [['stats', '行動値・強化値'], ['skills', 'スキル'], ['parts', 'マニューバ'], ['ptags', 'マニューバの詳細(タイミング・コスト・射程。縦長・横長のとき。人体図はいつも載ります)'], ['miren', '未練']];
+const INTRO_SHOW_ITEMS = [['stats', '行動値・強化値'], ['skills', 'スキル'], ['parts', 'マニューバ'], ['ptags', 'マニューバの詳細(タイミング。縦長・横長のとき。人体図はいつも載ります)'], ['miren', '未練']];
 // 見本の立ち絵（samples フォルダの画像。パソコンの中のファイルとして直接開いているときは、画像を取り込めないので出さない）
 const INTRO_SAMPLES = [
   { file: 'doll_blonde', name: '金髪' },
@@ -96,7 +96,7 @@ function introGatherData() {
   ['頭', '腕', '胴', '脚'].forEach(lab => {
     const list = (d.parts || []).filter(p => p.name && (p.location || '').includes(lab));
     const names = list.map(p => (p.isBroken ? '×' : '') + p.name);
-    const items = list.map(p => ({ name: (p.isBroken ? '×' : '') + p.name, timing: p.timing || '', cost: p.cost || '', range: p.range || '' }));
+    const items = list.map(p => ({ name: (p.isBroken ? '×' : '') + p.name, timing: p.timing || '' }));
     if (names.length) parts.push({ label: lab, names, items });
   });
   return {
@@ -231,7 +231,7 @@ function introBuildContent(ctx, data, st, iw, fs, headerInPanel) {
       const y0 = y;
       if (st.show.ptags && g.items && g.items.length) {
         g.items.forEach(it => {
-          const d = [it.timing, it.cost !== '' ? 'コスト' + it.cost : '', it.range !== '' ? '射程' + it.range : ''].filter(Boolean).join(' / ');
+          const d = it.timing || '';
           text(d ? `${it.name}　〔${d}〕` : it.name, u * 2.3, u * 0.92, '#fff');
         });
       } else {
@@ -380,6 +380,17 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
   const F = INTRO_FONT;
   // シナリオ名・名前・クラス(画像の上に直接書く)
   introDrawHeader(ctx, W, st, data);
+  // 下のパネル(行動値・強化値・スキル・未練。マニューバは札にあるので載せない)。札を下にはみ出させないため、大きさを先に決める
+  const st2 = Object.assign({}, st, { show: Object.assign({}, st.show, { parts: false }) });
+  const PAD = 30, pw = W - 80, px = 40, maxH = 340, iw = pw - PAD * 2;
+  let fs = 1, built = null;
+  for (; fs >= 0.549; fs -= 0.05) {
+    built = introBuildContent(ctx, data, st2, iw, fs * 0.82, false);
+    if (built.h + PAD * 2 <= maxH) break;
+  }
+  const overflow = built.h + PAD * 2 > maxH;
+  const ph = Math.min(maxH, Math.round(built.h + PAD * 2));
+  const py = H - 40 - ph;
   // 札
   if (st.show.parts) {
     const cw = 300, pad = 18, fz = 27, lh = Math.round(fz * 1.4);
@@ -400,19 +411,39 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
     });
     const anchors = st.anchors || introDefaultAnchors();
     const BONE = '#eadfcf', BONE2 = '#c9b8a0', RED = '#8b1a1a', THREAD = '#b01c1c';
-    const rh = 58, hh = 64, nfz = 27;
-    const rowsOf = g => {
-      const it = g.items && g.items.length ? g.items : g.names.map(n => ({ name: n, timing: '', cost: '', range: '' }));
-      return it.length > 4 ? it.slice(0, 3).concat([{ more: it.length - 3 }]) : it;
-    };
-    const ncw = 380, npad = 16;
+    const rh = 46, hh = 64, nfz = 27;
+    const rowsOf = g => g.items && g.items.length ? g.items : g.names.map(n => ({ name: n, timing: '' }));     // パーツは、全部載せる
+    const ncw = 380, npad = 16, GAP = 14, TOPM = 130, BOTM = H - py + 16;     // 上は題名、下はパネルに重ならないようにする
     const ncards = [];
-    [['頭', 'head', 'L', 0.17], ['腕', 'arm', 'R', 0.29], ['胴', 'body', 'L', 0.43], ['脚', 'leg', 'R', 0.57]].forEach(([lab, key, side, ty]) => {
-      const g = data.parts.find(q => q.label === lab);
-      if (!g) return;
-      const rows = rowsOf(g);
-      const h = npad * 2 + hh + rows.length * rh;
-      ncards.push({ lab, key, side, rows, x: side === 'L' ? 30 : W - 30 - ncw, y: Math.round(ty * H), w: ncw, h });
+    const sideSpecs = { L: [['頭', 'head', 0.17], ['胴', 'body', 0.43]], R: [['腕', 'arm', 0.29], ['脚', 'leg', 0.57]] };
+    ['L', 'R'].forEach(side => {
+      const list = [];
+      sideSpecs[side].forEach(([lab, key, ty]) => {
+        const g = data.parts.find(q => q.label === lab);
+        if (g) list.push({ lab, key, ty, rows: rowsOf(g) });
+      });
+      if (!list.length) return;
+      // 多すぎて、画像に収まらないときだけ、各札の行数を揃えて減らす(「…ほか○件」を付ける)
+      const avail = H - TOPM - BOTM - GAP * (list.length - 1) - (npad * 2 + hh) * list.length;
+      const maxRows = Math.max(1, Math.floor(avail / rh));
+      const sum = list.reduce((a, c) => a + c.rows.length, 0);
+      if (sum > maxRows) {
+        const per = Math.max(1, Math.floor(maxRows / list.length));
+        list.forEach(c => { if (c.rows.length > per) c.rows = c.rows.slice(0, Math.max(0, per - 1)).concat([{ more: c.rows.length - Math.max(0, per - 1) }]); });
+      }
+      // 上から順に置く。前の札に重ならないよう、ずらす。下にはみ出すときは、全体を上へ寄せる
+      let prevBottom = -Infinity;
+      const placed = list.map(c => {
+        const h = npad * 2 + hh + c.rows.length * rh;
+        const y = Math.max(Math.round(c.ty * H), prevBottom + GAP);
+        prevBottom = y + h;
+        return { c, h, y };
+      });
+      const over = prevBottom - (H - BOTM);
+      placed.forEach(p => {
+        const y = Math.max(TOPM, p.y - Math.max(0, over));
+        ncards.push({ lab: p.c.lab, key: p.c.key, side, rows: p.c.rows, x: side === 'L' ? 30 : W - 30 - ncw, y, w: ncw, h: p.h });
+      });
     });
     // 糸(札の端から、途中でくるんと輪を作って、立ち絵の指す場所まで。先は結び目)
     ctx.save();
@@ -453,22 +484,19 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
         const y = c.y + npad + hh + i * rh + rh / 2;
         ctx.textBaseline = 'middle';
         if (r.more) { ctx.font = `${nfz - 3}px ${INTRO_TITLE_FONT}`; ctx.fillStyle = BONE2; ctx.fillText(`…ほか${r.more}件`, c.x + npad, y); return; }
-        // 名前(長いときは詰める)
+        // タイミング(右端の札)と、名前(長いときは詰める)を、1行に並べる
+        let tw = 0;
+        if (r.timing) { ctx.font = `bold 17px ${F}`; tw = ctx.measureText(r.timing).width + 16; }
         let nm = r.name; ctx.font = `${nfz}px ${INTRO_TITLE_FONT}`;
-        while (nm.length > 1 && ctx.measureText(nm).width > c.w - npad * 2) nm = nm.slice(0, -1);
+        const nmax = c.w - npad * 2 - (tw ? tw + 10 : 0);
+        while (nm.length > 1 && ctx.measureText(nm).width > nmax) nm = nm.slice(0, -1);
         if (nm !== r.name) nm = nm.slice(0, -1) + '…';
-        ctx.fillStyle = BONE; ctx.fillText(nm, c.x + npad, y - 8);
-        let tx = c.x + npad;
-        const tag = (str, fill) => {
-          ctx.font = `bold 15px ${F}`;
-          const w = ctx.measureText(str).width + 14;
-          if (tx + w > c.x + c.w - npad) return;
-          if (fill) { ctx.fillStyle = RED; ctx.fillRect(tx, y + 8, w, 22); } else { ctx.strokeStyle = RED; ctx.lineWidth = 1.5; ctx.strokeRect(tx, y + 8, w, 22); }
-          ctx.fillStyle = fill ? BONE : BONE2; ctx.fillText(str, tx + 7, y + 19); tx += w + 6;
-        };
-        if (r.timing) tag(r.timing, true);
-        if (r.cost !== '') tag('コスト' + r.cost, false);
-        if (r.range !== '') tag('射程' + r.range, false);
+        ctx.fillStyle = BONE; ctx.fillText(nm, c.x + npad, y);
+        if (r.timing) {
+          const tx = c.x + c.w - npad - tw;
+          ctx.fillStyle = RED; ctx.fillRect(tx, y - 13, tw, 26);
+          ctx.font = `bold 17px ${F}`; ctx.fillStyle = BONE; ctx.fillText(r.timing, tx + 8, y + 1);
+        }
         if (i < c.rows.length - 1) {
           ctx.strokeStyle = 'rgba(201,184,160,.25)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
           ctx.beginPath(); ctx.moveTo(c.x + npad, y + rh / 2 - 2); ctx.lineTo(c.x + c.w - npad, y + rh / 2 - 2); ctx.stroke(); ctx.setLineDash([]);
@@ -477,17 +505,6 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
       ctx.restore();
     });
   }
-  // 下のパネル(行動値・強化値・スキル・未練。マニューバは札にあるので載せない)
-  const st2 = Object.assign({}, st, { show: Object.assign({}, st.show, { parts: false }) });
-  const PAD = 30, pw = W - 80, px = 40, maxH = 340, iw = pw - PAD * 2;
-  let fs = 1, built = null;
-  for (; fs >= 0.549; fs -= 0.05) {
-    built = introBuildContent(ctx, data, st2, iw, fs * 0.82, false);
-    if (built.h + PAD * 2 <= maxH) break;
-  }
-  const overflow = built.h + PAD * 2 > maxH;
-  const ph = Math.min(maxH, Math.round(built.h + PAD * 2));
-  const py = H - 40 - ph;
   ctx.save();
   introRoundRect(ctx, px, py, pw, ph, 4);
   ctx.fillStyle = 'rgba(16,10,10,.9)'; ctx.fill();
