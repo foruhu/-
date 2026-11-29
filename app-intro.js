@@ -25,7 +25,6 @@ const INTRO_SAMPLES = [
   { file: 'doll_blonde', name: '金髪' },
   { file: 'doll_blonde_smile', name: '金髪（笑顔）' },
   { file: 'doll_blonde_angry', name: '金髪（怒り）' },
-  { file: 'doll_blonde_surprise', name: '金髪（驚き）' },
   { file: 'doll_lavender', name: '紫髪（日傘）' }
 ];
 const introSamplesUsable = () => /^https?:$/.test(location.protocol);
