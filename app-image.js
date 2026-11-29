@@ -218,8 +218,9 @@ function openGroupImageOptions() {
     <div style="font-size:.78rem;color:#aaa;margin-bottom:6px;">1枚に並べるキャラクターを選んでください（2〜${GROUP_IMG_MAX}人）。<span id="grp-count"></span></div>
     <div id="grp-list" style="max-height:36vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${list || '<div style="color:#888;font-size:.78rem;">保存済みのキャラクターはありません。下の欄で、他の人の共有を足せます</div>'}</div>
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人のシートを足す（共有URL・閲覧用URL・共有コードを貼る。何人ぶんでも、1行ずつ貼れます）</div>
-    <textarea id="grp-paste" rows="3" placeholder="https://…#tok=…（改行で区切って、まとめて貼れます）" style="width:100%;box-sizing:border-box;"></textarea>
-    <div style="display:flex;gap:8px;align-items:center;margin-top:4px;"><button type="button" class="sec" id="grp-addbtn">足す</button><span style="font-size:.74rem;color:#888;">足したシートは、保存せず、この画面を閉じると消えます。相手の了解を取ってから使ってください</span></div>
+    <textarea id="grp-paste" rows="3" enterkeyhint="enter" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…#tok=…（改行で区切って、まとめて貼れます）" style="width:100%;box-sizing:border-box;"></textarea>
+    <div style="margin-top:6px;"><button type="button" class="sec" id="grp-addbtn" style="white-space:nowrap;flex-shrink:0;min-width:5.5em;">足す</button></div>
+    <div style="font-size:.74rem;color:#888;margin-top:4px;">足したシートは、保存せず、この画面を閉じると消えます。相手の了解を取ってから使ってください</div>
     ${others.length ? `<div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人の立ち絵（相手が許可したもの）を、上に並べる</div><div style="max-height:18vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${others.map(o => `<label style="display:block;margin:3px 0;"><input type="checkbox" class="grp-oth" value="${escapeHtml(o.id)}"> ${escapeHtml(o.name)}</label>`).join('')}</div>` : ''}
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">配色</div>
     <label style="display:block;margin:2px 0;"><input type="radio" name="grp-theme" value="dark" checked> 暗い背景</label>
@@ -292,6 +293,8 @@ function openGroupImageOptions() {
     upd();
   };
   ov.querySelector('#grp-addbtn').onclick = addFromPaste;
+  // iPhoneで、キーボードが出ても、貼り付け欄と「足す」ボタンが見える位置に動かす
+  ov.querySelector('#grp-paste').addEventListener('focus', e => { const t = e.target; setTimeout(() => { try { t.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (_) { /* 動かせなくても使える */ } }, 350); });
   ov.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('.grp-xdel'); if (!b) return;
     e.preventDefault();
