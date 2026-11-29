@@ -55,6 +55,8 @@ async function cciAddItem(key, label, src) {
   try {
     const cv = (typeof src === 'string') ? cciShrink(await introLoadImage(src)) : await introReadFileShrunk(src);
     if (!cciState) return;
+    if (cciState.items.some(it => it.key === key)) return;     // 読み込み中に、同じ候補が先に入ったとき
+    if (cciState.items.length >= CCI_MAX_ITEMS) { cciSetStatus(`まとめて選べるのは${CCI_MAX_ITEMS}枚までです`, true); return; }
     if (!cciState.items.length && typeof introFaceDefaults === 'function') {
       const d = introFaceDefaults(cv.width, cv.height);
       cciState.zoom = d.z; cciState.cx = d.x; cciState.cy = d.y;

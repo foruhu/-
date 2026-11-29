@@ -135,9 +135,10 @@ function exportSheetImage(opts) {
 // 作った画像（canvas）をPNGとして保存する（iPhoneは画像を開いて長押しで保存）
 // 画像を保存する。保存の操作を始められたら true、失敗したら false になる Promise を返す(呼び出し側は、待たなくてもよい)
 function showPngSaveOverlay(url) {
-  const old = document.getElementById('png-save-ov'); if (old) old.remove();
+  const old = document.getElementById('png-save-ov');
+  if (old) { const ou = old.dataset.url; old.remove(); if (ou) setTimeout(() => URL.revokeObjectURL(ou), 1000); }
   const ov = document.createElement('div');
-  ov.id = 'png-save-ov';
+  ov.id = 'png-save-ov'; ov.dataset.url = url;
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:10050;padding:12px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
   ov.innerHTML = `<div style="max-width:560px;margin:0 auto;color:#eee;">
     <div style="color:#f0a0a0;font-weight:bold;margin-bottom:6px;">画像ができました</div>
@@ -253,7 +254,7 @@ function openGroupImageOptions() {
       <button type="button" id="grp-ok">画像にする</button>
     </div></div>`;
   document.body.appendChild(ov); lockOverlayForKeyboard(ov);
-  const close = () => ov.remove();
+  const close = () => { const p = document.getElementById('grp-paste-ov'); if (p) p.remove(); ov.remove(); };
   // 載せる項目：前回の選び方を覚えておく(無ければ戦闘用)
   // 他の人のシート(共有から読み込んだもの)：この画面の中だけで持つ。保存はしない
   const extras = {};

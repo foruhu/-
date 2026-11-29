@@ -598,12 +598,13 @@ function introFaceDefaults(w, h) {
 // 表情差分の顔だけを、正方形のアイコンにして保存する(1枚ならPNG、2枚以上はZIP)。切り出し・書き出しは、アイコン調整と同じ
 async function introSaveFaceIcons() {
   const msg = document.getElementById('intro-f-iconmsg');
-  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.style.color = bad ? '#ff9a9a' : '#9fd8ff'; msg.style.display = t ? '' : 'none'; } };
+  const say = (t, bad) => { if (msg && msg.isConnected) { msg.textContent = t; msg.style.color = bad ? '#ff9a9a' : '#9fd8ff'; msg.style.display = t ? '' : 'none'; } };
   const btn = document.getElementById('intro-f-icons');
   if (introState.iconBusy) return;
+  const st = introState;
   if (!introState.faces.length) { say('先に、表情差分の画像を選んでください', true); return; }
   if (typeof cciBuildOne !== 'function' || typeof cciMakeZip !== 'function') { say('アイコンの書き出し機能を読み込めていません。ページを開き直してください', true); return; }
-  introState.iconBusy = true; if (btn) btn.disabled = true;
+  st.iconBusy = true; if (btn) btn.disabled = true;
   try {
     const size = introState.isize || 480;
     const base = cciSafeName((document.getElementById('name')?.value || '').trim() || 'icon');
@@ -612,11 +613,13 @@ async function introSaveFaceIcons() {
       const f = introState.faces[i];
       say(`書き出し中… ${i + 1}/${introState.faces.length}枚目`, false);
       await new Promise(r => setTimeout(r, 0));
+      if (introState !== st) return;     // 書き出し中に閉じられたら、やめる
       try {
         const r = await cciBuildOne({ canvas: f.canvas }, { size, bgMode: introState.ibg, bgColor: introState.ibgc, zoom: f.crop.z, cx: f.crop.x, cy: f.crop.y });
         done.push({ f, blob: r.blob, size: r.size });
       } catch (e) { failed.push(f.label); }
     }
+    if (introState !== st) return;
     if (!done.length) { say('どの画像も1MB以内に収められませんでした', true); return; }
     const names = done.map(d => `${base}_${cciSafeName((d.f.cap || '').trim() || d.f.label)}_${d.size}.png`);
     const used = {};
@@ -625,6 +628,7 @@ async function introSaveFaceIcons() {
     else {
       const files = [];
       for (let i = 0; i < done.length; i++) files.push({ name: names[i], data: new Uint8Array(await done[i].blob.arrayBuffer()) });
+      if (introState !== st) return;
       cciDownloadBlob(cciMakeZip(files), `${base}_表情アイコン.zip`);
     }
     const dup = Object.values(used).some(v => v > 1);
@@ -633,7 +637,7 @@ async function introSaveFaceIcons() {
   } catch (e) {
     say('書き出せませんでした。（' + (e && e.message ? e.message : e) + '）', true);
   } finally {
-    introState.iconBusy = false; if (btn) btn.disabled = false;
+    st.iconBusy = false; const b2 = document.getElementById('intro-f-icons'); if (b2 && introState === st) b2.disabled = false;
   }
 }
 function introFaceCrop(w, h) {
@@ -671,12 +675,13 @@ async function introReadFileShrunk(file) {
 }
 async function introAddFace(key, label, src) {
   if (!introState) return;
+  const st = introState;     // 読み込み中に閉じて開き直されても、別のキャラに混ざらないよう、開いた時の状態を覚えておく
   if (introState.faces.some(f => f.key === key)) return;
   if (introState.faces.length >= INTRO_FACE_MAX) { introState.fileError = `表情差分は${INTRO_FACE_MAX}枚までです`; introRender(); return; }
   try {
     const sq = ++introState.seq;   // 選んだ順を覚えておく(読み込みが終わる順は、バラバラになるため)
     const cvf = (typeof src === 'string') ? introShrink(await introLoadImage(src)) : await introReadFileShrunk(src);
-    if (!introState) return;
+    if (introState !== st) return;
     if (introState.faces.length >= INTRO_FACE_MAX || introState.faces.some(f => f.key === key)) return;
     const tc = document.createElement('canvas'), tk = Math.min(1, 108 / Math.max(cvf.width, cvf.height));
     tc.width = Math.max(1, Math.round(cvf.width * tk)); tc.height = Math.max(1, Math.round(cvf.height * tk));
@@ -689,7 +694,7 @@ async function introAddFace(key, label, src) {
     if (introMultiOn()) { introState.group = (introState.group || []).concat([key]); } else introState.group = [key];
     introState.fileError = '';
   } catch (e) {
-    if (!introState) return;
+    if (introState !== st) return;
     introState.fileError = `表情差分「${label}」：` + (introImageErrorText(e) || '画像を読み込めませんでした');
   }
   introSyncControls(); introRender();
@@ -718,30 +723,33 @@ async function introRestoreFaces(saved) {
   let o = null;
   try { o = JSON.parse(localStorage.getItem(introFaceStoreKey()) || 'null'); } catch (e) { o = null; }
   if (!o || !Array.isArray(o.items) || !o.items.length || !introState) return;
-  introState.restoring = true;
+  const st = introState;
+  st.restoring = true;
   try {
     for (const it of o.items.slice(0, INTRO_FACE_MAX)) {
-      if (!introState) return;
+      if (introState !== st) return;
       const m = /^f([us])(\d+)$/.exec(it.key || '');
       if (!m) continue;
       const i = Number(m[2]);
       if (m[1] === 'u' && saved[i]) await introAddFace(it.key, '保存画像' + (i + 1), saved[i]);
       else if (m[1] === 's' && introSamplesUsable() && INTRO_SAMPLES[i]) await introAddFace(it.key, INTRO_SAMPLES[i].name, 'samples/' + INTRO_SAMPLES[i].file + '.webp');
       else continue;
-      const f = introState && introState.faces.find(q => q.key === it.key);
+      if (introState !== st) return;
+      const f = introState.faces.find(q => q.key === it.key);
       if (!f) continue;
       const num = v => typeof v === 'number' && isFinite(v);
       if (it.crop && num(it.crop.z) && num(it.crop.x) && num(it.crop.y)) f.crop = { z: Math.max(1, Math.min(6, it.crop.z)), x: Math.max(0, Math.min(1, it.crop.x)), y: Math.max(0, Math.min(1, it.crop.y)) };
       if (it.pos && num(it.pos.x) && num(it.pos.y)) f.pos = { x: Math.max(0, Math.min(1, it.pos.x)), y: Math.max(0, Math.min(1, it.pos.y)) };
       if (typeof it.cap === 'string') f.cap = it.cap.slice(0, 12);
     }
-    if (!introState) return;
+    if (introState !== st) return;
     if (num2(o.fscale)) introState.fscale = Math.max(0.5, Math.min(2, o.fscale));
     introState.showCap = !!o.showCap;
     const cb = document.getElementById('intro-fcapon'); if (cb) cb.checked = introState.showCap;
     const fs = document.getElementById('intro-fs'); if (fs) fs.value = Math.round(introState.fscale * 100);
     introState.undo = [];
-  } finally { if (introState) introState.restoring = false; }
+  } finally { st.restoring = false; }
+  if (introState !== st) return;
   introUpdateUndoBtn(); introSyncControls(); introRenderSoon();
 }
 const num2 = v => typeof v === 'number' && isFinite(v);

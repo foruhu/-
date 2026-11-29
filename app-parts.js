@@ -675,6 +675,11 @@ function onPartLocationChange(sel) {
   const to = secId ? document.getElementById('parts-tbody-' + secId) : null;
   if (!to || to === tr.parentNode) return;
   try {
+    // 元に戻せるよう、部位を変える前の状態で記録する(このときセレクトは、もう新しい値になっているので、一時的に戻す)
+    const newVal = sel.value, oldLoc = PART_SEC_LOC[String(tr.parentNode.id || '').replace('parts-tbody-', '')];
+    if (oldLoc) sel.value = oldLoc;
+    pushUndoSnapshot();
+    sel.value = newVal;
     relocatePartPair(tr, to, null);
     afterPartMoved(tr);
   } catch (e) {

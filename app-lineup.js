@@ -30,9 +30,14 @@ function lineupStoreOthers(data) {
   const src = (typeof safeImageSrc === 'function') ? safeImageSrc(data.lineupPortrait) : '';
   if (!src || src.length > 500000) return '';
   const name = String(data.name || '(無名)').slice(0, 20);
-  let list = lineupOthersLoad().filter(x => x.name !== name);     // 同じ名前は、新しいほうに入れ替える
+  let list = lineupOthersLoad();
+  // 同じ名前でも、絵がちがうものは、黙って入れ替えず、別の人として並べる(名前だけでは、同じ人か分からないため)
+  const same = list.find(x => x.name === name && x.src === src);
+  if (same) list = list.filter(x => x !== same);
+  let name2 = name, k = 1;
+  while (list.some(x => x.name === name2)) name2 = name.slice(0, 17) + '（' + (++k) + '）';
   const credit = typeof data.lineupCredit === 'string' ? data.lineupCredit.slice(0, 40) : '';
-  list.push({ id: 'o' + Date.now().toString(36), name, src, credit });
+  list.push({ id: 'o' + Date.now().toString(36), name: name2, src, credit });
   while (list.length > LU_OTHERS_MAX) list.shift();
   if (!lineupOthersSave(list)) return `「${name}」さんは、立ち絵を並べることを許可していますが、このブラウザの保存容量が足りず、立ち絵を入れられませんでした。「他の人の立ち絵」を消してから、もう一度開いてください`;
   return `「${name}」さんは、立ち絵を「卓まとめ画像」「立ち絵並べ」に並べることを許可しています。「他の人の立ち絵」に入れました（このシートには入っていません）`;
@@ -177,7 +182,7 @@ function luDraw(cv, st, W, H, hilite) {
     const c = cells[i], src = it.canvas;
     if (!src || !src.width) return;
     const availH = c.h - c.capH - (st.showCap ? 8 : 0);
-    const base = c.pile ? availH / src.height : Math.min(c.w / src.width, availH / src.height);   // 重ねるときは、枠の幅を超えて、高さいっぱいに描く
+    const base = c.pile ? Math.min(availH / src.height, (W * 0.5) / src.width) : Math.min(c.w / src.width, availH / src.height);   // 重ねるときは、枠の幅を超えて、高さいっぱいに描く
     const k = base * it.s, dw = src.width * k, dh = src.height * k;
     const cx = c.x + c.w / 2 + it.dx * W, bottom = c.y + availH + it.dy * H;
     const x = cx - dw / 2, y = bottom - dh;
@@ -333,7 +338,7 @@ function openLineupMaker() {
   ov.id = 'lu-overlay';
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:10001;overflow-y:auto;';
   const h = 'font-size:.8rem;color:#aaa;margin:12px 0 4px;', lab = 'display:inline-block;margin:3px 10px 3px 0;';
-  const th = (key, title, url) => `<button type="button" class="lu-cand" data-key="${key}" title="${title}" style="width:54px;height:54px;border-radius:8px;border:2px solid #555;padding:0;background:#000 center top/cover no-repeat url('${url}');cursor:pointer;"></button>`;
+  const th = (key, title, url) => `<button type="button" class="lu-cand" data-key="${key}" title="${escapeHtml(String(title))}" style="width:54px;height:54px;border-radius:8px;border:2px solid #555;padding:0;background:#000 center top/cover no-repeat url('${url}');cursor:pointer;"></button>`;
   const sw = (typeof INTRO_BGS !== 'undefined' ? INTRO_BGS : []).map(b => `<button type="button" class="lu-sw" data-bg="${b.id}" title="${b.name}" style="width:46px;height:46px;border-radius:8px;border:2px solid #555;background:linear-gradient(${b.stops[0]},${b.stops[1]});color:#fff;font-size:.62rem;padding:0;cursor:pointer;text-shadow:0 0 3px #000;">${b.name}</button>`).join('');
   ov.innerHTML = `<div style="max-width:560px;margin:0 auto;background:#18181c;border:1.5px solid #8b0000;border-radius:10px;color:#eee;min-height:100%;box-sizing:border-box;">
     <div style="position:sticky;top:0;z-index:2;background:#18181c;padding:10px 12px 6px;border-radius:10px 10px 0 0;">
