@@ -207,7 +207,7 @@ function openGroupImageOptions() {
   const sheets = getSavedSheets();
   const ids = Object.keys(sheets).filter(i => i !== 'autosave_draft' && sheets[i] && sheets[i].data)
     .sort((a, b) => String(sheets[a].name || '').localeCompare(String(sheets[b].name || ''), 'ja'));
-  if (ids.length < 2) return alert('卓まとめ画像には、保存済みのキャラクターが2人以上必要です。先に「ブラウザに保存」でキャラクターを保存してください');
+  // 保存済みのキャラが少なくても、他の人の共有を足せるので、ここでは止めない
   const others = (typeof lineupOthersLoad === 'function') ? lineupOthersLoad() : [];
   const ov = document.createElement('div');
   ov.id = 'grp-opt-overlay';
@@ -216,7 +216,10 @@ function openGroupImageOptions() {
   ov.innerHTML = `<div style="max-width:380px;margin:40px auto;background:#18181c;border:1.5px solid #8b0000;border-radius:10px;padding:14px;color:#eee;">
     <div style="color:#f0a0a0;font-weight:bold;margin-bottom:8px;">📚 卓まとめ画像</div>
     <div style="font-size:.78rem;color:#aaa;margin-bottom:6px;">1枚に並べるキャラクターを選んでください（2〜${GROUP_IMG_MAX}人）。<span id="grp-count"></span></div>
-    <div style="max-height:36vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${list}</div>
+    <div id="grp-list" style="max-height:36vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${list || '<div style="color:#888;font-size:.78rem;">保存済みのキャラクターはありません。下の欄で、他の人の共有を足せます</div>'}</div>
+    <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人のシートを足す（共有URL・閲覧用URL・共有コードを貼る。何人ぶんでも、1行ずつ貼れます）</div>
+    <textarea id="grp-paste" rows="3" placeholder="https://…#tok=…（改行で区切って、まとめて貼れます）" style="width:100%;box-sizing:border-box;"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:4px;"><button type="button" class="sec" id="grp-addbtn">足す</button><span style="font-size:.74rem;color:#888;">足したシートは、保存せず、この画面を閉じると消えます。相手の了解を取ってから使ってください</span></div>
     ${others.length ? `<div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人の立ち絵（相手が許可したもの）を、上に並べる</div><div style="max-height:18vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${others.map(o => `<label style="display:block;margin:3px 0;"><input type="checkbox" class="grp-oth" value="${escapeHtml(o.id)}"> ${escapeHtml(o.name)}</label>`).join('')}</div>` : ''}
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">配色</div>
     <label style="display:block;margin:2px 0;"><input type="radio" name="grp-theme" value="dark" checked> 暗い背景</label>
@@ -235,6 +238,67 @@ function openGroupImageOptions() {
   document.body.appendChild(ov);
   const close = () => ov.remove();
   // 載せる項目：前回の選び方を覚えておく(無ければ戦闘用)
+  // 他の人のシート(共有から読み込んだもの)：この画面の中だけで持つ。保存はしない
+  const extras = {};
+  let extraSeq = 0;
+  const parseShareInput = txt => String(txt || '').split(/\s+/).filter(Boolean).map(t => {
+    let m = t.match(/#tok=([A-Za-z0-9]+)/);
+    if (m) return { raw: t, tok: m[1] };
+    m = t.match(/#(?:share|view)=(.+)$/);
+    if (m) { try { return { raw: t, enc: decodeURIComponent(m[1]) }; } catch (e) { return { raw: t, bad: true }; } }
+    if (/^(gz|raw):[A-Za-z0-9+\/=_\-]+$/.test(t)) return { raw: t, enc: t };
+    return { raw: t, bad: true };
+  });
+  const addExtraRow = (id, data) => {
+    const on = ov.querySelectorAll('.grp-chk:checked').length < GROUP_IMG_MAX;     // 8人を超える分は、選ばずに足す
+    const row = document.createElement('label');
+    row.style.cssText = 'display:block;margin:3px 0;';
+    const nm = String(data.name || '(無名)').slice(0, 30);
+    row.innerHTML = `<input type="checkbox" class="grp-chk" value="${escapeHtml(id)}" ${on ? 'checked' : ''}> ${escapeHtml(nm)}<span style="color:#9fd8ff;font-size:.75rem;">（他の人）</span> <button type="button" class="sec grp-xdel" data-id="${escapeHtml(id)}" style="padding:0 6px;font-size:.72rem;">外す</button>`;
+    const list = ov.querySelector('#grp-list');
+    const hint = list.querySelector('div'); if (hint && !list.querySelector('label')) hint.remove();
+    list.appendChild(row);
+  };
+  const addFromPaste = async () => {
+    const msg = ov.querySelector('#grp-msg'), ta = ov.querySelector('#grp-paste'), btn = ov.querySelector('#grp-addbtn');
+    const items = parseShareInput(ta.value);
+    if (!items.length) { msg.textContent = '共有URL・閲覧用URL・共有コードを貼ってください'; return; }
+    btn.disabled = true;
+    const failed = [];
+    let added = 0;
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (ov.querySelectorAll('.grp-chk').length >= 30) { failed.push('これ以上は足せません（30人まで）'); break; }
+        msg.textContent = `読み込み中… ${i + 1}/${items.length}`;
+        try {
+          if (it.bad) throw new Error('形式が違います');
+          if (Object.values(extras).some(x => x.raw === (it.tok || it.enc))) continue;     // 同じものは、足さない
+          let enc = it.enc;
+          if (it.tok) enc = (await loadCharacterFromSupabase(it.tok)).payload;
+          const data = JSON.parse(await decodeShareString(enc));
+          if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('キャラクターのデータではありません');
+          const id = 'ext:' + (++extraSeq);
+          extras[id] = { data, raw: it.tok || it.enc };
+          addExtraRow(id, data);
+          added++;
+        } catch (e) {
+          failed.push(`${String(it.raw).slice(0, 24)}…（${e && e.message ? e.message : '読み込めません'}）`);
+        }
+      }
+    } finally { btn.disabled = false; }
+    ta.value = failed.length ? items.filter(it => failed.some(f => f.startsWith(String(it.raw).slice(0, 24)))).map(it => it.raw).join('\n') : '';
+    msg.textContent = (added ? `${added}人を足しました。` : '') + (failed.length ? `読み込めなかったもの：${failed.join(' / ')}` : '');
+    upd();
+  };
+  ov.querySelector('#grp-addbtn').onclick = addFromPaste;
+  ov.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('.grp-xdel'); if (!b) return;
+    e.preventDefault();
+    delete extras[b.dataset.id];
+    const lab = b.closest('label'); if (lab) lab.remove();
+    upd();
+  });
   const showSet = m => ov.querySelectorAll('.grp-show').forEach(c => { c.checked = !!m[c.dataset.k]; });
   let lastShow = null;
   try { lastShow = JSON.parse(localStorage.getItem(GROUP_PREF_KEY) || 'null'); } catch (e) { lastShow = null; }
@@ -257,6 +321,7 @@ function openGroupImageOptions() {
   ov.querySelector('#grp-ok').onclick = () => {
     const sel = Array.from(ov.querySelectorAll('.grp-chk:checked')).map(c => c.value);
     if (sel.length < 2) { ov.querySelector('#grp-msg').textContent = '2人以上選んでください'; return; }
+    if (sel.length > GROUP_IMG_MAX) { ov.querySelector('#grp-msg').textContent = `一度に選べるのは${GROUP_IMG_MAX}人までです`; return; }
     const theme = ov.querySelector('input[name="grp-theme"]:checked').value;
     const show = {};
     ov.querySelectorAll('.grp-show').forEach(c => { show[c.dataset.k] = c.checked; });
@@ -266,6 +331,8 @@ function openGroupImageOptions() {
     const cols = Number(ov.querySelector('#grp-cols').value) || 0;
     try { localStorage.setItem(GROUP_COLS_KEY, String(cols)); } catch (e) { /* 覚えられなくても使える */ }
     const battle = GROUP_SHOW_ITEMS.every(([k]) => !!show[k] === !!GROUP_PRESET_BATTLE[k]);   // 「戦闘用」と同じ選び方なら、ファイル名に「戦闘用」を付ける
+    const extraMap = {};
+    sel.forEach(id => { if (extras[id]) extraMap[id] = extras[id].data; });
     ov.querySelector('#grp-msg').textContent = '画像を作っています…';
     // 「画像を作っています」を先に描画してから、重い処理を始める
     setTimeout(async () => {
@@ -279,7 +346,16 @@ function openGroupImageOptions() {
           try { oth.push({ name: o.name, credit: o.credit || '', img: await introLoadImage(o.src) }); } catch (e3) { skipped.push(o.name); }
         }
         if (skipped.length) ov.querySelector('#grp-msg').textContent = `立ち絵を読み込めなかったので、飛ばしました：${skipped.join('、')}`;
-        okDone = await exportGroupImage(sel, { theme, battle, show, cols, trim, others: oth });
+        // 足した他の人のシートに、許可つきの立ち絵があれば、上の帯にも並べる(画面の中だけで使う)
+        sel.forEach(id => {
+          const d = extras[id] && extras[id].data;
+          const src = d && d.lineupAllow === true && typeof safeImageSrc === 'function' ? safeImageSrc(d.lineupPortrait) : '';
+          if (src) oth.push({ name: String(d.name || '(無名)').slice(0, 20), credit: typeof d.lineupCredit === 'string' ? d.lineupCredit.slice(0, 40) : '', src });
+        });
+        for (const o of oth) { if (!o.img) { try { o.img = await introLoadImage(o.src); } catch (e4) { skipped.push(o.name); o.bad = true; } } }
+        const oth2 = oth.filter(o => !o.bad);
+        if (skipped.length) ov.querySelector('#grp-msg').textContent = `立ち絵を読み込めなかったので、飛ばしました：${skipped.join('、')}`;
+        okDone = await exportGroupImage(sel, { theme, battle, show, cols, trim, others: oth2, extra: extraMap });
       } catch (e) { okDone = false; }
       // 保存の操作まで済んだときだけ閉じる(失敗したときは、画面を残して理由を出す)
       if (okDone) close(); else { const m = ov.querySelector('#grp-msg'); if (m) m.textContent = '画像を作れませんでした。人数を減らして、もう一度お試しください'; }
@@ -295,7 +371,7 @@ function exportGroupImage(ids, opts) {
   const parts = [];
   try {
     for (const id of ids) {
-      const e = sheets[id];
+      const e = (opts.extra && opts.extra[id]) ? { data: opts.extra[id] } : sheets[id];
       if (!e || !e.data) throw new Error('「' + id + '」のデータが見つかりません');
       applyData(JSON.parse(JSON.stringify(e.data)));
       const r = exportSheetImage({ theme: opts.theme, battle: opts.battle, show: opts.show, trim: opts.trim, scale: 1, returnCanvas: true });
