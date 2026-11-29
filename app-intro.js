@@ -49,12 +49,15 @@ function introLoadPrefs() {
     layout: INTRO_LAYOUTS[o.layout] ? o.layout : 'v',
     bg: INTRO_BGS.some(b => b.id === o.bg) ? o.bg : 'necro',
     dim: (typeof o.dim === 'number' && o.dim >= 0 && o.dim <= 0.7) ? o.dim : 0.3,
-    show
+    show,
+    isize: [240, 360, 480, 720].includes(o.isize) ? o.isize : 480,
+    ibg: o.ibg === 'color' ? 'color' : 'none',
+    ibgc: (typeof o.ibgc === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.ibgc)) ? o.ibgc : '#ffffff'
   };
 }
 function introSavePrefs() {
   if (!introState) return;
-  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show })); } catch (e) { /* 残せなくても、使うには困らない */ }
+  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show, isize: introState.isize, ibg: introState.ibg, ibgc: introState.ibgc })); } catch (e) { /* 残せなくても、使うには困らない */ }
 }
 
 // ---------- 画像の読み込み ----------
@@ -602,7 +605,7 @@ async function introSaveFaceIcons() {
   if (typeof cciBuildOne !== 'function' || typeof cciMakeZip !== 'function') { say('アイコンの書き出し機能を読み込めていません。ページを開き直してください', true); return; }
   introState.iconBusy = true; if (btn) btn.disabled = true;
   try {
-    const size = (typeof cciLoadPrefs === 'function' && cciLoadPrefs().size) || 480;
+    const size = introState.isize || 480;
     const base = cciSafeName((document.getElementById('name')?.value || '').trim() || 'icon');
     const done = [], failed = [];
     for (let i = 0; i < introState.faces.length; i++) {
@@ -610,12 +613,12 @@ async function introSaveFaceIcons() {
       say(`書き出し中… ${i + 1}/${introState.faces.length}枚目`, false);
       await new Promise(r => setTimeout(r, 0));
       try {
-        const r = await cciBuildOne({ canvas: f.canvas }, { size, bgMode: 'none', bgColor: '#ffffff', zoom: f.crop.z, cx: f.crop.x, cy: f.crop.y });
+        const r = await cciBuildOne({ canvas: f.canvas }, { size, bgMode: introState.ibg, bgColor: introState.ibgc, zoom: f.crop.z, cx: f.crop.x, cy: f.crop.y });
         done.push({ f, blob: r.blob, size: r.size });
       } catch (e) { failed.push(f.label); }
     }
     if (!done.length) { say('どの画像も1MB以内に収められませんでした', true); return; }
-    const names = done.map(d => `${base}_${cciSafeName(d.f.label)}_${d.size}.png`);
+    const names = done.map(d => `${base}_${cciSafeName((d.f.cap || '').trim() || d.f.label)}_${d.size}.png`);
     const used = {};
     names.forEach((n, i) => { used[n] = (used[n] || 0) + 1; if (used[n] > 1) names[i] = n.replace(/\.png$/, `_${used[n]}.png`); });
     if (done.length === 1) cciDownloadBlob(done[0].blob, names[0]);
@@ -941,6 +944,7 @@ function introRenderSoon() {
   requestAnimationFrame(() => { introRenderQueued = false; introRender(); });
 }
 function introCloseDialog() {
+  const big = document.getElementById('intro-bigov'); if (big) big.remove();
   const ov = document.getElementById('intro-overlay');
   if (ov) ov.remove();
   if (introState && introState.faces) introState.faces.forEach(f => { f.canvas.width = 0; f.canvas.height = 0; });
@@ -950,7 +954,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -1039,13 +1043,20 @@ function openIntroImage() {
         <label style="display:block;margin:6px 0 3px;"><input type="checkbox" id="intro-fcapon"> 札の下に、名前を載せる</label>
         <button type="button" class="sec" id="intro-f-undo" disabled style="margin-right:6px;">↶ 元に戻す</button>
         <button type="button" class="sec" id="intro-f-reset">札の位置をもどす</button>
-        <div style="margin-top:8px;"><button type="button" class="sec" id="intro-f-icons">顔のアイコンだけ保存（ココフォリア用）</button></div>
+        <div style="margin-top:10px;font-size:.8rem;color:#aaa;">顔のアイコンだけ保存</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px;">
+          <select id="intro-f-isize" aria-label="アイコンの大きさ"><option value="240">240px</option><option value="360">360px</option><option value="480">480px</option><option value="720">720px</option></select>
+          <select id="intro-f-ibg" aria-label="アイコンの背景"><option value="none">背景は透過</option><option value="color">背景に色を付ける</option></select>
+          <input type="color" id="intro-f-ibgc" aria-label="背景の色" style="width:38px;height:30px;padding:0;">
+        </div>
+        <div style="margin-top:6px;"><button type="button" class="sec" id="intro-f-icons">顔のアイコンだけ保存（ココフォリア用）</button></div>
         <div id="intro-f-iconmsg" style="display:none;font-size:.78rem;margin-top:4px;line-height:1.5;"></div>
       </div>
       </details>
       <div style="${h}">載せる項目（名前とクラスは、いつも載ります）</div>
       ${INTRO_SHOW_ITEMS.map(([k, n]) => `<label style="${lab}"><input type="checkbox" class="intro-show" data-k="${k}" ${introState.show[k] ? 'checked' : ''}> ${n}</label>`).join('')}
       <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;">
+        <button type="button" class="sec" id="intro-bigview">大きく確認</button>
         <button type="button" class="sec" id="intro-cancel">やめる</button>
         <button type="button" id="intro-save">画像を保存する</button>
       </div>
@@ -1222,6 +1233,14 @@ function introWire(ov, saved) {
   };
   q('#intro-fs').addEventListener('input', e => { introUndoGesture(); introState.fscale = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
   q('#intro-f-icons').onclick = () => introSaveFaceIcons();
+  q('#intro-f-isize').value = String(introState.isize);
+  q('#intro-f-ibg').value = introState.ibg;
+  q('#intro-f-ibgc').value = introState.ibgc;
+  q('#intro-f-ibgc').style.display = introState.ibg === 'color' ? '' : 'none';
+  q('#intro-f-isize').onchange = e => { introState.isize = Number(e.target.value) || 480; introSavePrefs(); };
+  q('#intro-f-ibg').onchange = e => { introState.ibg = e.target.value === 'color' ? 'color' : 'none'; q('#intro-f-ibgc').style.display = introState.ibg === 'color' ? '' : 'none'; introSavePrefs(); };
+  q('#intro-f-ibgc').oninput = e => { if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) { introState.ibgc = e.target.value; introSavePrefs(); } };
+  q('#intro-bigview').onclick = () => introBigView();
   q('#intro-f-reset').onclick = () => { introPushUndo(); introState.faces.forEach(f => { f.pos = null; }); introState.fscale = 1; q('#intro-fs').value = 100; introSyncControls(); introRenderSoon(); };
   // プレビューの上で、差分の札をドラッグして動かす(マウスも指も同じ)
   (() => {
@@ -1260,6 +1279,37 @@ function introWire(ov, saved) {
     const back = () => { if (introState) { introState.hilite = true; introRenderSoon(); } };
     Promise.resolve(exportIntroImage(cv, nm + '_紹介.png')).then(back, back);
   };
+}
+
+// 出来上がりを、画面いっぱいに大きく見る(タップで、等倍と全体表示を切り替え)。保存する画像と同じ絵で、触っている札の目印は出さない
+function introBigView() {
+  if (!introState || document.getElementById('intro-bigov')) return;
+  const hl = introState.hilite;
+  let url = null;
+  const fail = m => introSetStatus(m, true);
+  const cv = document.createElement('canvas');
+  try {
+    introState.hilite = false;
+    introDraw(cv, introState, introGatherData());
+  } catch (e) { introState.hilite = hl; fail('大きく表示できませんでした。（' + (e && e.message ? e.message : e) + '）'); return; }
+  introState.hilite = hl;
+  cv.toBlob(b => {
+    const done = () => { cv.width = 0; cv.height = 0; };
+    if (!b || !introState) { done(); if (introState) fail('大きく表示できませんでした'); return; }
+    url = URL.createObjectURL(b); done();
+    const ov = document.createElement('div');
+    ov.id = 'intro-bigov';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.95);z-index:10003;overflow:auto;-webkit-overflow-scrolling:touch;';
+    ov.innerHTML = `<div style="position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:rgba(0,0,0,.8);color:#ddd;font-size:.8rem;"><span>タップで、等倍と全体を切り替え</span><button type="button" class="sec" id="intro-big-x">閉じる</button></div><img id="intro-big-img" alt="紹介画像の確認" style="display:block;max-width:100%;margin:0 auto;">`;
+    document.body.appendChild(ov);
+    const img = ov.querySelector('#intro-big-img');
+    img.src = url;
+    let full = false;
+    img.onclick = () => { full = !full; img.style.maxWidth = full ? 'none' : '100%'; };
+    const close = () => { ov.remove(); if (url) URL.revokeObjectURL(url); url = null; };
+    ov.querySelector('#intro-big-x').onclick = close;
+    img.onerror = () => { close(); if (introState) fail('大きく表示できませんでした'); };
+  }, 'image/png');
 }
 
 // 作った紹介画像を保存する（利用回数の集計は、この名前で数える）
