@@ -1239,7 +1239,14 @@ function introRemoveFace(key) {
 
 // 人体図：立ち絵が札に隠れないよう、札の幅と立ち絵の大きさを、順に小さくして、重ならない組み合わせを探す。
 // 立ち絵は、絵のある所(透明でない所)だけで調べる。見つからなければ、重なりが一番少ないものにする
+let introFitLast = null, introFitSettle = 0;
 function introBodyFit(ctx, st, data, W, H) {
+  // スライダーを動かしている間(st._quick)は、直前の結果を使い回して軽くする。手を止めたら、改めて正しく調べ直す
+  if (st._quick && introFitLast && introFitLast.W === W && introFitLast.H === H && introFitLast.layout === st.layout) {
+    try { clearTimeout(introFitSettle); introFitSettle = setTimeout(() => { try { if (introState) introRender(); } catch (e) { /* 描き直せなくても、直前の絵は残る */ } }, 300); } catch (e) { /* 調べ直しの予約ができなくても、直前の結果で描く */ }
+    return { fit: introFitLast.fit, geom: introFitLast.geom };
+  }
+  try { clearTimeout(introFitSettle); } catch (e) { /* 予約を消せなくても、描き直すだけ */ }
   st._fit = 1; st._geom = null;
   const res = { fit: 1, geom: null };
   try {
@@ -1274,6 +1281,7 @@ function introBodyFit(ctx, st, data, W, H) {
     cv.width = 0; cv.height = 0;
     if (best) { res.fit = best.f; res.geom = best.g; }
   } catch (e) { res.fit = 1; res.geom = null; }
+  introFitLast = res.geom ? { W, H, layout: st.layout, fit: res.fit, geom: res.geom } : null;
   return res;
 }
 
@@ -1301,6 +1309,7 @@ function introEditText(title, value, max, multiline, onDone) {
   const cnt = () => { n.textContent = `${f.value.length}/${max}字`; };
   cnt(); f.addEventListener('input', cnt);
   const close = () => { pov.remove(); };
+  pov._close = close;
   pov.querySelector('#intro-edit-cancel').onclick = close;
   pov.querySelector('#intro-edit-ok').onclick = () => {
     try { onDone(f.value.slice(0, max)); } catch (e) { /* 反映できなくても、画面は閉じる */ }
@@ -1491,7 +1500,9 @@ function introRender() {
     const reuse = introState._useCache && introState._dc;
     introState._useCache = false;
     if (!reuse) introState._dc = introGatherData();
-    const r = introDraw(cv, introState, introState._dc);
+    introState._quick = !!reuse;
+    let r;
+    try { r = introDraw(cv, introState, introState._dc); } finally { introState._quick = false; }
     introSaveFaceSettingsSoon();
     if (!window._introDrag) introSyncFaceSliders();
     if (introState.fileError) introSetStatus(introState.fileError, true);
@@ -1958,4 +1969,9 @@ function exportIntroImage(cv, fname) {
   });
 }
 
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('intro-overlay')) introCloseDialog(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const ed = document.getElementById('intro-edit-ov');
+  if (ed) { try { ed.remove(); } catch (er) { /* 閉じられなくても、親画面は閉じない */ } return; }   // 入力の小画面が開いているときは、それだけを閉じる
+  if (document.getElementById('intro-overlay')) introCloseDialog();
+});
