@@ -19,7 +19,7 @@ const INTRO_BGS = [
   { id: 'ash', name: '灰', stops: ['#1c1c1f', '#5a5a62'] },
   { id: 'paper', name: '白', stops: ['#f4f1ea', '#cfc7b8'] }
 ];
-const INTRO_SHOW_ITEMS = [['stats', '行動値・強化値'], ['skills', 'スキル'], ['parts', 'マニューバ'], ['ptags', 'マニューバの詳細(タイミング。縦長・横長のとき。人体図はいつも載ります)'], ['miren', '未練']];
+const INTRO_SHOW_ITEMS = [['stats', '行動値・強化値'], ['skills', 'スキル'], ['parts', 'マニューバ'], ['ptags', 'マニューバの詳細(タイミング。縦長・横長のとき。人体図には載せません)'], ['miren', '未練']];
 // 見本の立ち絵（samples フォルダの画像。パソコンの中のファイルとして直接開いているときは、画像を取り込めないので出さない）
 const INTRO_SAMPLES = [
   { file: 'doll_blonde', name: '金髪' },
@@ -166,9 +166,19 @@ function introDrawBackBackdrop(ctx, W, H, st) {
   const bk = st.bk, im = st.pImg;
   if (!bk || !bk.on || !im) return;
   const iw = im.naturalWidth, ih = im.naturalHeight;
-  const base = Math.min(H / ih, W / iw);
-  const s = base * (bk.s || 1.6);
-  const cx = W / 2 + (bk.x || 0) * W, bottom = H + (bk.y || 0) * H;
+  let s, cx, bottom;
+  if (bk.auto !== false) {
+    // 自動：画像いっぱいに広がる大きさにして、主な立ち絵の真後ろ(画像の外にはみ出さない範囲)に、上半身が見えるように置く
+    s = Math.max(W * 1.1 / iw, H * 1.05 / ih);
+    const pcx = W / 2 + (st.px || 0) * W, half = iw * s / 2;
+    cx = Math.max(W - half, Math.min(half, pcx));
+    bottom = Math.max(H * 1.02, ih * s * 0.9);
+    if (bottom > ih * s) bottom = ih * s;
+    if (bottom < H) bottom = H;
+  } else {
+    s = Math.min(H / ih, W / iw) * (bk.s || 1.6);
+    cx = W / 2 + (bk.x || 0) * W; bottom = H + (bk.y || 0) * H;
+  }
   ctx.save();
   ctx.globalAlpha = Math.max(0.02, Math.min(0.8, bk.a == null ? 0.18 : bk.a));
   ctx.translate(cx, bottom);
@@ -444,7 +454,7 @@ function introBodyGeom(ctx, st, data, W, H, widths) {
   const rh = 46, hh = 64, nfz = 27, npad = 16;
   const ncards = [];
   if (st.show.parts) {
-    const rowsOf = g => g.items && g.items.length ? g.items : g.names.map(n => ({ name: n, timing: '', broken: /^×/.test(n) }));     // パーツは、全部載せる
+    const rowsOf = g => (g.items && g.items.length ? g.items : g.names.map(n => ({ name: n, broken: /^×/.test(n) }))).map(it => ({ name: it.name, timing: '', broken: !!it.broken }));     // パーツは、全部載せる(オート・アクションなどのタイミングは載せない)
     const ncw = 380, GAP = 14, TOPM = 130, BOTM = H - py + 16;     // 上は題名、下はパネルに重ならないようにする
     const sideSpecs = { L: [['頭', 'head', 0.17], ['胴', 'body', 0.43]], R: [['腕', 'arm', 0.29], ['脚', 'leg', 0.57]] };
     const cwOf = key => (widths && widths[key]) || ncw;
@@ -833,7 +843,7 @@ function introLoadCharSettings() {
   try { o = JSON.parse(localStorage.getItem(introCharStoreKey()) || 'null'); } catch (e) { o = null; }
   if (!o || typeof o !== 'object') return null;
   const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : d;
-  const out = { pKey: /^([us]\d+|n)$/.test(o.pKey || '') ? o.pKey : '', ps: num(o.ps, 0.5, 2, 1), px: num(o.px, -0.5, 0.5, 0), py: num(o.py, -0.5, 0.5, 0), flip: o.flip === true, bFit: o.bFit !== false, bk: (o.bk && typeof o.bk === 'object') ? { on: o.bk.on === true, a: num(o.bk.a, 0.05, 0.6, 0.18), s: num(o.bk.s, 1, 4, 1.6), x: num(o.bk.x, -1, 1, 0), y: num(o.bk.y, -1, 1, 0) } : null, scenario: typeof o.scenario === 'string' ? o.scenario.slice(0, 40) : '', anchors: introDefaultAnchors() };
+  const out = { pKey: /^([us]\d+|n)$/.test(o.pKey || '') ? o.pKey : '', ps: num(o.ps, 0.5, 2, 1), px: num(o.px, -0.5, 0.5, 0), py: num(o.py, -0.5, 0.5, 0), flip: o.flip === true, bFit: o.bFit !== false, bk: (o.bk && typeof o.bk === 'object') ? { on: o.bk.on === true, auto: o.bk.auto !== false, a: num(o.bk.a, 0.05, 0.6, 0.18), s: num(o.bk.s, 1, 4, 1.6), x: num(o.bk.x, -1, 1, 0), y: num(o.bk.y, -1, 1, 0) } : null, scenario: typeof o.scenario === 'string' ? o.scenario.slice(0, 40) : '', anchors: introDefaultAnchors() };
   if (o.anchors && typeof o.anchors === 'object') ['head', 'arm', 'body', 'leg'].forEach(k => { const a = o.anchors[k]; if (a && typeof a === 'object') out.anchors[k] = { x: num(a.x, 0, 1, out.anchors[k].x), y: num(a.y, 0, 1, out.anchors[k].y) }; });
   return out;
 }
@@ -844,8 +854,10 @@ function introApplyToControls() {
   const set = (id, v) => { const e = ov.querySelector(id); if (e) e.value = v; };
   set('#intro-ps', Math.round(introState.ps * 100)); set('#intro-px', Math.round(introState.px * 100)); set('#intro-py', Math.round(introState.py * 100));
   set('#intro-scenario', introState.scenario || '');
-  { const bk = introState.bk || (introState.bk = { on: false, a: 0.18, s: 1.6, x: 0, y: 0 });
+  { const bk = introState.bk || (introState.bk = { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 });
     const c = ov.querySelector('#intro-bk-on'); if (c) c.checked = !!bk.on;
+    const au = ov.querySelector('#intro-bk-auto'); if (au) au.checked = bk.auto !== false;
+    const mb = ov.querySelector('#intro-bk-manual'); if (mb) mb.style.display = bk.auto !== false ? 'none' : '';
     const f = ov.querySelector('#intro-bfit'); if (f) f.checked = introState.bFit !== false;
     set('#intro-bk-a', Math.round(bk.a * 100)); set('#intro-bk-s', Math.round(bk.s * 100)); set('#intro-bk-x', Math.round(bk.x * 100)); set('#intro-bk-y', Math.round(bk.y * 100)); }
   const fl = ov.querySelector('#intro-flip'); if (fl) fl.checked = !!introState.flip;
@@ -1353,7 +1365,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, bk: { on: false, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, bk: { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -1411,10 +1423,13 @@ function openIntroImage() {
         <label id="intro-bfit-box" style="${lab}display:none;"><input type="checkbox" id="intro-bfit" checked> 人体図：札に重ならないよう、立ち絵と札の大きさを自動で合わせる</label>
         <details id="intro-bk-box" style="margin-top:8px;"><summary style="cursor:pointer;color:#9fd8ff;">後ろに、薄く大きな立ち絵を置く（飾り）</summary>
           <label style="${lab}"><input type="checkbox" id="intro-bk-on"> 後ろに置く</label>
+          <label style="${lab}"><input type="checkbox" id="intro-bk-auto" checked> 大きさと位置を、自動で合わせる</label>
           <div>濃さ <input type="range" id="intro-bk-a" min="5" max="60" step="1" value="18" style="vertical-align:middle;width:60%;"></div>
+          <div id="intro-bk-manual" style="display:none;">
           <div>大きさ <input type="range" id="intro-bk-s" min="100" max="400" step="5" value="160" style="vertical-align:middle;width:60%;"></div>
           <div>左右 <input type="range" id="intro-bk-x" min="-100" max="100" step="1" value="0" style="vertical-align:middle;width:60%;"></div>
           <div>上下 <input type="range" id="intro-bk-y" min="-100" max="100" step="1" value="0" style="vertical-align:middle;width:60%;"></div>
+          </div>
         </details>
       </div>
       <details id="intro-anchor-box" style="display:none;margin-top:8px;font-size:.82rem;"><summary style="cursor:pointer;color:#9fd8ff;">人体図の線の先を動かす（立ち絵に合わせる）</summary>
@@ -1593,10 +1608,11 @@ function introWire(ov, saved) {
   };
   q('#intro-bfit').addEventListener('change', e => { introState.bFit = !!e.target.checked; introRenderSoon(); });
   [['a', 'a', 100], ['s', 's', 100], ['x', 'x', 100], ['y', 'y', 100]].forEach(([id, k, d]) => q('#intro-bk-' + id).addEventListener('input', e => { introState.bk[k] = Number(e.target.value) / d; introRenderSoon(); }));
+  q('#intro-bk-auto').addEventListener('change', e => { introState.bk.auto = !!e.target.checked; q('#intro-bk-manual').style.display = introState.bk.auto ? 'none' : ''; introRenderSoon(); });
   q('#intro-bk-on').addEventListener('change', e => { introState.bk.on = !!e.target.checked; introRenderSoon(); });
   q('#intro-flip').addEventListener('change', e => { introState.flip = !!e.target.checked; introRenderSoon(); });
   q('#intro-pos-reset').onclick = () => {
-    introState.ps = 1; introState.px = 0; introState.py = 0; introState.flip = false; introState.bk = { on: false, a: 0.18, s: 1.6, x: 0, y: 0 }; introApplyToControls();
+    introState.ps = 1; introState.px = 0; introState.py = 0; introState.flip = false; introState.bk = { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }; introApplyToControls();
     q('#intro-ps').value = 100; q('#intro-px').value = 0; q('#intro-py').value = 0; q('#intro-flip').checked = false;
     introSyncControls(); introRenderSoon();
   };
