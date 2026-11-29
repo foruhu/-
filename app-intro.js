@@ -514,6 +514,22 @@ function introShrink(img) {
   const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, cv.width, cv.height);
   return cv;
 }
+// 立ち絵・背景は、大きすぎる写真だと、スライダーを動かすたびに重くなるので、長い辺を INTRO_BIG_SIDE 以内にして持つ。
+// 小さければ、そのまま使う。縮めたcanvasにも naturalWidth / naturalHeight を付けて、画像と同じように扱えるようにする
+const INTRO_BIG_SIDE = 2400;
+function introLimitSize(img) {
+  try {
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    if (!iw || !ih || Math.max(iw, ih) <= INTRO_BIG_SIDE) return img;
+    const k = INTRO_BIG_SIDE / Math.max(iw, ih);
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(iw * k)); cv.height = Math.max(1, Math.round(ih * k));
+    const c = cv.getContext('2d'); if (!c) return img;
+    c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, cv.width, cv.height);
+    cv.naturalWidth = cv.width; cv.naturalHeight = cv.height;
+    return cv;
+  } catch (e) { return img; }       // 縮められなければ、元のまま使う
+}
 function introDrawFaceTile(ctx, src, x, y, sz, st) {   // st には、その札の切り出し {z, x, y} を渡す
   ctx.save();
   ctx.fillStyle = 'rgba(16,10,10,.92)'; ctx.fillRect(x, y, sz, sz);
@@ -1115,12 +1131,14 @@ function introSyncControls() {
 }
 
 function introUsePortraitSrc(src, key) {
-  introLoadImage(src).then(im => {
-    if (!introState) return;
+  const st = introState, seq = st ? (st.pSeq = (st.pSeq || 0) + 1) : 0;     // 続けて選んだとき、最後に選んだものだけを使う
+  introLoadImage(src).then(im0 => {
+    if (!introState || introState !== st || st.pSeq !== seq) return;
+    const im = introLimitSize(im0);
     introState.pImg = im; introState.pKey = key; introState.fileError = '';
     introSyncControls(); introRender();
   }).catch(e => {
-    if (!introState) return;
+    if (!introState || introState !== st || st.pSeq !== seq) return;
     introState.fileError = introImageErrorText(e);
     introRender();
   });
@@ -1138,10 +1156,11 @@ function introWire(ov, saved) {
     const f = ev.target.files && ev.target.files[0];
     ev.target.value = '';
     if (!f) return;
-    introReadFile(f).then(im => { if (!introState) return; introState.bgImg = im; introState.fileError = ''; introSyncControls(); introRender(); })
-      .catch(e => { if (!introState) return; introState.fileError = introImageErrorText(e); introRender(); });
+    const st = introState, seq = (st.bSeq = (st.bSeq || 0) + 1);
+    introReadFile(f).then(im => { if (introState !== st || st.bSeq !== seq) return; introState.bgImg = introLimitSize(im); introState.fileError = ''; introSyncControls(); introRender(); })
+      .catch(e => { if (introState !== st || st.bSeq !== seq) return; introState.fileError = introImageErrorText(e); introRender(); });
   });
-  q('#intro-bg-clear').onclick = () => { introState.bgImg = null; introState.fileError = ''; introSyncControls(); introRenderSoon(); };
+  q('#intro-bg-clear').onclick = () => { introState.bSeq = (introState.bSeq || 0) + 1; introState.bgImg = null; introState.fileError = ''; introSyncControls(); introRenderSoon(); };
   q('#intro-dim').addEventListener('input', e => { introState.dim = Number(e.target.value) / 100; introSavePrefs(); introSyncControls(); introRenderSoon(); });
   ov.querySelectorAll('.intro-th').forEach(b => b.addEventListener('click', () => {
     const key = b.dataset.key, i = Number(key.slice(1));
@@ -1153,10 +1172,11 @@ function introWire(ov, saved) {
     const f = ev.target.files && ev.target.files[0];
     ev.target.value = '';
     if (!f) return;
-    introReadFile(f).then(im => { if (!introState) return; introState.pImg = im; introState.pKey = 'f'; introState.fileError = ''; introSyncControls(); introRender(); })
-      .catch(e => { if (!introState) return; introState.fileError = introImageErrorText(e); introRender(); });
+    const st = introState, seq = (st.pSeq = (st.pSeq || 0) + 1);
+    introReadFile(f).then(im => { if (introState !== st || st.pSeq !== seq) return; introState.pImg = introLimitSize(im); introState.pKey = 'f'; introState.fileError = ''; introSyncControls(); introRender(); })
+      .catch(e => { if (introState !== st || st.pSeq !== seq) return; introState.fileError = introImageErrorText(e); introRender(); });
   });
-  q('#intro-p-none').onclick = () => { introState.pImg = null; introState.pKey = 'n'; introState.fileError = ''; introSyncControls(); introRenderSoon(); };
+  q('#intro-p-none').onclick = () => { introState.pSeq = (introState.pSeq || 0) + 1; introState.pImg = null; introState.pKey = 'n'; introState.fileError = ''; introSyncControls(); introRenderSoon(); };
   q('#intro-ps').addEventListener('input', e => { introState.ps = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
   q('#intro-px').addEventListener('input', e => { introState.px = Number(e.target.value) / 100; introRenderSoon(); });
   q('#intro-py').addEventListener('input', e => { introState.py = Number(e.target.value) / 100; introRenderSoon(); });

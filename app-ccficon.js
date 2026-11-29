@@ -50,11 +50,12 @@ function cciSetStatus(msg, bad) {
 // 絵を1枚足す。src は URL か、File。失敗したら、理由を知らせて足さない
 async function cciAddItem(key, label, src) {
   if (!cciState) return;
+  const st0 = cciState;     // 読み込み中に閉じて開き直されても、別の画面に混ざらないよう覚えておく
   if (cciState.items.some(it => it.key === key)) return;
   if (cciState.items.length >= CCI_MAX_ITEMS) { cciSetStatus(`まとめて選べるのは${CCI_MAX_ITEMS}枚までです`, true); return; }
   try {
     const cv = (typeof src === 'string') ? cciShrink(await introLoadImage(src)) : await introReadFileShrunk(src);
-    if (!cciState) return;
+    if (cciState !== st0) return;
     if (cciState.items.some(it => it.key === key)) return;     // 読み込み中に、同じ候補が先に入ったとき
     if (cciState.items.length >= CCI_MAX_ITEMS) { cciSetStatus(`まとめて選べるのは${CCI_MAX_ITEMS}枚までです`, true); return; }
     if (!cciState.items.length && typeof introFaceDefaults === 'function') {
@@ -67,7 +68,7 @@ async function cciAddItem(key, label, src) {
     cciState.cur = cciState.items.length - 1;
     cciSetStatus('', false);
   } catch (e) {
-    if (!cciState) return;
+    if (cciState !== st0) return;
     cciSetStatus(`「${label}」：` + (introImageErrorText(e) || '画像を読み込めませんでした'), true);
   }
   cciSyncControls(); cciRender();
@@ -197,11 +198,12 @@ async function exportCcfIcons() {
   const done = [];
   const failed = [];
   try {
-    for (let i = 0; i < st.items.length; i++) {
-      const it = st.items[i];
-      cciSetStatus(`書き出し中… ${i + 1}/${st.items.length}枚目`, false);
+    const items = st.items.slice();     // 書き出し中に札を外されても、枚数がずれないよう、始めた時点の一覧で行う
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      cciSetStatus(`書き出し中… ${i + 1}/${items.length}枚目`, false);
       await new Promise(r => setTimeout(r, 0));          // 画面を更新させる
-      if (!cciState) return;                              // 途中で閉じられた
+      if (cciState !== st) return;                        // 途中で閉じられた(開き直された)
       try {
         const r = await cciBuildOne(it, st);
         done.push({ item: it, blob: r.blob, size: r.size });
@@ -209,6 +211,7 @@ async function exportCcfIcons() {
         failed.push(it.label);
       }
     }
+    if (cciState !== st) return;
     if (!done.length) { cciSetStatus('どの画像も1MB以内に収められませんでした。大きさを小さくして、もう一度お試しください', true); return; }
     const names = done.map(d => `${base}_${cciSafeName(d.item.label)}_${d.size}.png`);
     // 同じ名前が重なったら、番号を付ける
@@ -219,6 +222,7 @@ async function exportCcfIcons() {
     } else {
       const files = [];
       for (let i = 0; i < done.length; i++) files.push({ name: names[i], data: new Uint8Array(await done[i].blob.arrayBuffer()) });
+      if (cciState !== st) return;
       cciDownloadBlob(cciMakeZip(files), `${base}_ココフォリア用アイコン.zip`);
     }
     const kb = Math.round(done.reduce((a, d) => a + d.blob.size, 0) / 1024);
@@ -233,7 +237,7 @@ async function exportCcfIcons() {
   } finally {
     st.busy = false;
     const b2 = document.getElementById('cci-save');
-    if (b2) b2.disabled = false;
+    if (b2 && cciState === st) b2.disabled = false;
   }
 }
 

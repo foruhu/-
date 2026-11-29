@@ -404,6 +404,9 @@ function openGroupImageOptions() {
 }
 
 // 選んだキャラクターを1人ずつシートに読み込んで描き、最後に元の編集内容へ戻す。成功したら true
+function freeGroupParts(parts) {
+  try { (parts || []).forEach(p => { if (p && p.cv) { p.cv.width = 0; p.cv.height = 0; } }); } catch (e) { /* 手放せなくても、動作には困らない */ }
+}
 function exportGroupImage(ids, opts) {
   const sheets = getSavedSheets();
   const backup = getFullData();
@@ -419,6 +422,7 @@ function exportGroupImage(ids, opts) {
       parts.push(r);
     }
   } catch (err) {
+    freeGroupParts(parts);
     alert('卓まとめ画像を作れませんでした。\n（' + (err && err.message ? err.message : err) + '）');
     return false;
   } finally {
@@ -477,8 +481,11 @@ function exportGroupImage(ids, opts) {
     parts.forEach((p, i) => {
       ctx.drawImage(p.cv, Math.floor((gap + place[i].c * (cw + gap)) * k), Math.floor((y + place[i].y) * k), Math.floor(p.cv.width * k), Math.floor(p.cv.height * k));
     });
-    return savePngCanvas(cv, '卓まとめ_' + n + '人' + (opts.battle ? '_戦闘用' : '') + '.png'); // 保存の操作が済んでから、呼び出し側が画面を閉じる
+    freeGroupParts(parts);     // 1人ぶんずつの大きな絵は、貼り終えたら手放す(iPhoneのメモリ対策)
+    // 保存の操作が済んでから、呼び出し側が画面を閉じる。書き出しが済んだら、まとめた絵も手放す
+    return savePngCanvas(cv, '卓まとめ_' + n + '人' + (opts.battle ? '_戦闘用' : '') + '.png').then(r => { cv.width = 0; cv.height = 0; return r; }, e => { cv.width = 0; cv.height = 0; throw e; });
   } catch (err) {
+    freeGroupParts(parts);
     alert('卓まとめ画像を作れませんでした。\n（' + (err && err.message ? err.message : err) + '）');
     return false;
   }

@@ -92,17 +92,18 @@ function luShrink(img) {
 }
 async function luAdd(key, label, src, credit) {
   if (!luState) return;
+  const st0 = luState;     // 読み込み中に閉じて開き直されても、別の画面に混ざらないよう覚えておく
   if (luState.items.length >= LU_MAX) { luSetStatus(`並べられるのは${LU_MAX}枚までです`, true); return; }
   try {
     const cv = (typeof src === 'string') ? luShrink(await introLoadImage(src)) : await introReadFileShrunk(src);
-    if (!luState) return;
+    if (luState !== st0) { cv.width = 0; cv.height = 0; return; }
     if (luState.items.length >= LU_MAX) { cv.width = 0; cv.height = 0; luSetStatus(`並べられるのは${LU_MAX}枚までです`, true); return; }
     luPushUndo();
     luState.items.push({ id: ++luSeq, key, label, canvas: cv, cap: label, credit: credit || '', s: 1, dx: 0, dy: 0, flip: false });
     luState.sel = luState.items.length - 1;
     luSetStatus('', false);
   } catch (e) {
-    if (!luState) return;
+    if (luState !== st0) return;
     luSetStatus(`「${label}」：` + ((typeof introImageErrorText === 'function' && introImageErrorText(e)) || '画像を読み込めませんでした'), true);
   }
   luSync(); luRender();
