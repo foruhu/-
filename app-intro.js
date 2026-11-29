@@ -52,12 +52,15 @@ function introLoadPrefs() {
     isize: [240, 360, 480, 720].includes(o.isize) ? o.isize : 480,
     ibg: o.ibg === 'color' ? 'color' : 'none',
     ibgc: (typeof o.ibgc === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.ibgc)) ? o.ibgc : '#ffffff',
-    hq: o.hq !== false
+    showTitle: o.showTitle !== false,
+    plName: typeof o.plName === 'string' ? o.plName.slice(0, 20) : '',
+    plId: typeof o.plId === 'string' ? o.plId.slice(0, 30) : '',
+    hq: false          // 高画質(2倍)は、いったんやめている(中身は残してある。使えるようにするときは、ここと、画面の部品の display:none を戻す)
   };
 }
 function introSavePrefs() {
   if (!introState) return;
-  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show, isize: introState.isize, ibg: introState.ibg, ibgc: introState.ibgc, hq: introState.hq !== false })); } catch (e) { /* 残せなくても、使うには困らない */ }
+  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show, isize: introState.isize, ibg: introState.ibg, ibgc: introState.ibgc, hq: introState.hq === true, showTitle: introState.showTitle !== false, plName: introState.plName || '', plId: introState.plId || '' })); } catch (e) { /* 残せなくても、使うには困らない */ }
 }
 
 // ---------- 画像の読み込み ----------
@@ -193,6 +196,58 @@ function introDrawBig(ctx, im, dx, dy, dw, dh) {
   ctx.drawImage(src, dx, dy, dw, dh);
 }
 
+// 立ち絵の「絵のある所」(透明でない所)の四角を、画像の大きさに対する割合で返す(調べておいて、画像に付けて持つ)。調べられなければ、画像ぜんぶ
+function introSubjectBox(im) {
+  try {
+    if (im._bb) return im._bb;
+    const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+    const k = Math.min(1, 160 / Math.max(iw, ih));
+    const w = Math.max(1, Math.round(iw * k)), h = Math.max(1, Math.round(ih * k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const c = cv.getContext('2d'); c.drawImage(im, 0, 0, w, h);
+    const d = c.getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    cv.width = 0; cv.height = 0;
+    const bb = (x1 < 0 || x1 - x0 < 2 || y1 - y0 < 2) ? { x0: 0, y0: 0, x1: 1, y1: 1 } : { x0: x0 / w, y0: y0 / h, x1: (x1 + 1) / w, y1: (y1 + 1) / h };
+    im._bb = bb; return bb;
+  } catch (e) { return { x0: 0, y0: 0, x1: 1, y1: 1 }; }
+}
+// 立ち絵を置く大きさ s・真ん中の位置 cx・足元 bottom を決める。
+// 「自動」(st.pAuto)のとき：縦長は、上の名前の下から、情報パネルの上までに、上半身が見える大きさ・位置にする。
+// 横長は、パネルを除いた左側いっぱいに、全身が入る大きさ・位置にする。そのうえで、スライダー(大きさ・左右・上下)で動かした分を足す
+function introPortraitGeom(W, H, st) {
+  const im = st.pImg, iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, lay = st.layout;
+  let s, cx, bottom;
+  const z = st._pz;
+  if (st.pAuto !== false && lay !== 'b' && z) {
+    try {
+      const bb = introSubjectBox(im);
+      const bw = (bb.x1 - bb.x0) * iw, bh = (bb.y1 - bb.y0) * ih;
+      const bcx = ((bb.x0 + bb.x1) / 2 - 0.5) * iw * (st.flip ? -1 : 1);     // 絵のある所の真ん中が、画像の真ん中から、どれだけずれているか
+      let cxc, topY;
+      if (lay === 'v') {
+        const zt = z.top + 8, zh = Math.max(200, z.panelTop - zt);
+        s = Math.min(zh / (0.62 * bh), (W * 0.96) / bw, (H * 0.98) / bh);
+        cxc = W / 2; topY = zt;
+      } else {
+        const zx0 = 24, zx1 = z.panelX - 20;
+        s = Math.min((zx1 - zx0) / bw, (H - 36) / bh);
+        cxc = (zx0 + zx1) / 2; topY = (H - bh * s) / 2;
+      }
+      cx = cxc - bcx * s;
+      bottom = topY - bb.y0 * ih * s + ih * s;
+    } catch (e) { s = null; }
+  }
+  if (!s || !isFinite(s) || !isFinite(cx) || !isFinite(bottom)) {
+    s = lay === 'v' ? Math.min(H * 0.95 / ih, W / iw) : lay === 'b' ? Math.min(H * 0.70 / ih, W * 0.62 / iw) : Math.min(H / ih, W * 0.5 / iw);
+    cx = lay === 'h' ? W * 0.27 : W / 2;
+    bottom = lay === 'b' ? H * 0.78 : H;
+  }
+  s = s * st.ps * (lay === 'b' && st._fit ? st._fit : 1);
+  return { s, cx: cx + st.px * W, bottom: bottom + st.py * H, iw, ih };
+}
+
 function introDrawBackBackdrop(ctx, W, H, st) {
   const bk = st.bk, im = st.pImg;
   if (!bk || !bk.on || !im) return;
@@ -221,16 +276,11 @@ function introDrawBackBackdrop(ctx, W, H, st) {
 function introDrawPortrait(ctx, W, H, st) {
   const im = st.pImg;
   if (!im) return;
-  const iw = im.naturalWidth, ih = im.naturalHeight;
-  const lay = st.layout;
-  const base = lay === 'v' ? Math.min(H * 0.95 / ih, W / iw) : lay === 'b' ? Math.min(H * 0.70 / ih, W * 0.62 / iw) : Math.min(H / ih, W * 0.5 / iw);
-  const s = base * st.ps * (lay === 'b' && st._fit ? st._fit : 1);
-  const cx = (lay === 'h' ? W * 0.27 : W / 2) + st.px * W;
-  const bottom = (lay === 'b' ? H * 0.78 : H) + st.py * H;
+  const g = introPortraitGeom(W, H, st);
   ctx.save();
-  ctx.translate(cx, bottom);
+  ctx.translate(g.cx, g.bottom);
   if (st.flip) ctx.scale(-1, 1);
-  introDrawBig(ctx, im, -iw * s / 2, -ih * s, iw * s, ih * s);
+  introDrawBig(ctx, im, -g.iw * g.s / 2, -g.ih * g.s, g.iw * g.s, g.ih * g.s);
   ctx.restore();
 }
 
@@ -418,23 +468,45 @@ function introTitleBlock(ctx, st, data, maxW, k) {
   while (nSize > 40 * k && introSpacedWidth(ctx, data.name, nSp) > maxW) { nSize -= 4; nSp = Math.max(0, nSp - 0.5); ctx.font = `bold ${nSize}px ${FT}`; }
   const cSize = Math.round(30 * k), cSp = 3 * k;
   const cLabel = data.classes.join(' ◆ ');
+  // いちばん上に、ゲームのタイトル(小さく)。名前・クラスの下に、PLの名前とID
+  const tSize = Math.round(22 * k), tSp = 4 * k;
+  const gameT = st.showTitle !== false ? '永い後日談のネクロニカ' : '';
+  const hT = gameT ? Math.round(tSize * 1.5) + Math.round(6 * k) : 0;
+  const plN = (st.plName || '').trim(), plI = (st.plId || '').trim();
+  const plLabelFull = (plN || plI) ? `PL：${plN}${plN && plI ? '　' : ''}${plI ? 'ID：' + plI : ''}` : '';
+  const pSize = Math.round(26 * k), pSp = 2 * k;
+  let plLabel = plLabelFull;
+  if (plLabel) {
+    ctx.font = `bold ${pSize}px ${FT}`;
+    while (plLabel.length > 4 && introSpacedWidth(ctx, plLabel, pSp) > maxW * 0.9) plLabel = plLabel.slice(0, -2) + '…';
+  }
+  const hP = plLabel ? Math.round(pSize * 1.5) + Math.round(6 * k) : 0;
   const hSc = sc ? Math.round(scSize * 1.5) + Math.round(10 * k) : 0;
-  const nameTop = hSc;
+  const scTop = hT;
+  const nameTop = hT + hSc;
   const ulY = nameTop + Math.round(nSize * 1.12);
   const cTop = ulY + Math.round(14 * k);
-  const h = cLabel ? cTop + Math.round(cSize * 1.5) : ulY + Math.round(10 * k);
+  const h = (cLabel ? cTop + Math.round(cSize * 1.5) : ulY + Math.round(10 * k)) + hP;
   return {
-    h,
+    h, extra: hT + hP,
+
     draw(ctx, x, y) {
       ctx.save();
       ctx.textBaseline = 'alphabetic';
+      if (gameT) {
+        ctx.font = `bold ${tSize}px ${FT}`;
+        ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 8;
+        ctx.fillStyle = '#a89890';
+        introFillSpaced(ctx, gameT, x, y + tSize, tSp);
+        ctx.shadowBlur = 0;
+      }
       if (sc) {
         ctx.font = `bold ${scSize}px ${FT}`;
         ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 8;
         ctx.fillStyle = '#c9b8a0';
-        introFillSpaced(ctx, scLabel, x, y + scSize, scSp);
+        introFillSpaced(ctx, scLabel, x, y + scTop + scSize, scSp);
         ctx.shadowBlur = 0;
-        const lx = x + scW + 16 * k, ly = y + scSize * 0.62;
+        const lx = x + scW + 16 * k, ly = y + scTop + scSize * 0.62;
         if (lx < x + maxW) {
           const g = ctx.createLinearGradient(lx, 0, x + maxW, 0);
           g.addColorStop(0, 'rgba(176,28,28,.9)'); g.addColorStop(1, 'rgba(176,28,28,0)');
@@ -464,6 +536,13 @@ function introTitleBlock(ctx, st, data, maxW, k) {
         introFillSpaced(ctx, cLabel, x + 2, y + cTop + cSize, cSp);
         introFillSpaced(ctx, cLabel, x + 2, y + cTop + cSize, cSp);
       }
+      if (plLabel) {
+        const pTop = (cLabel ? cTop + Math.round(cSize * 1.5) : ulY + Math.round(10 * k)) + Math.round(6 * k);
+        ctx.font = `bold ${pSize}px ${FT}`;
+        ctx.shadowColor = 'rgba(0,0,0,.95)'; ctx.shadowBlur = 10;
+        ctx.fillStyle = '#c9b8a0';
+        introFillSpaced(ctx, plLabel, x + 2, y + pTop + pSize, pSp);
+      }
       ctx.restore();
     }
   };
@@ -491,7 +570,8 @@ function introBodyGeom(ctx, st, data, W, H, widths) {
   const ncards = [];
   if (st.show.parts) {
     const rowsOf = g => (g.items && g.items.length ? g.items : g.names.map(n => ({ name: n, broken: /^×/.test(n) }))).map(it => ({ name: it.name, timing: '', broken: !!it.broken }));     // パーツは、全部載せる(オート・アクションなどのタイミングは載せない)
-    const ncw = 380, GAP = 14, TOPM = 130, BOTM = H - py + 16;     // 上は題名、下はパネルに重ならないようにする
+    let tex = 0; try { tex = introTitleBlock(ctx, st, data, W - 112, 1).extra || 0; } catch (e) { tex = 0; }
+    const ncw = 380, GAP = 14, TOPM = 130 + tex, BOTM = H - py + 16;     // 上は題名、下はパネルに重ならないようにする
     const sideSpecs = { L: [['頭', 'head', 0.17], ['胴', 'body', 0.43]], R: [['腕', 'arm', 0.29], ['脚', 'leg', 0.57]] };
     const cwOf = key => (widths && widths[key]) || ncw;
     ['L', 'R'].forEach(side => {
@@ -871,7 +951,7 @@ function introSaveCharSettings() {
   if (!introState || introState.restoring) return;
   try {
     const pk = /^[us]\d+$/.test(introState.pKey || '') ? introState.pKey : (introState.pKey === 'n' ? 'n' : '');
-    localStorage.setItem(introCharStoreKey(), JSON.stringify({ pKey: pk, ps: introState.ps, px: introState.px, py: introState.py, bFit: introState.bFit !== false, bk: introState.bk, txts: introState.txts || [], selfIntro: introState.selfIntro || '', flip: !!introState.flip, anchors: introState.anchors, scenario: introState.scenario || '' }));
+    localStorage.setItem(introCharStoreKey(), JSON.stringify({ pKey: pk, ps: introState.ps, px: introState.px, py: introState.py, bFit: introState.bFit !== false, pAuto: introState.pAuto !== false, bk: introState.bk, txts: introState.txts || [], selfIntro: introState.selfIntro || '', flip: !!introState.flip, anchors: introState.anchors, scenario: introState.scenario || '' }));
   } catch (e) { /* 残せなくても、使うには困らない */ }
 }
 function introLoadCharSettings() {
@@ -879,7 +959,7 @@ function introLoadCharSettings() {
   try { o = JSON.parse(localStorage.getItem(introCharStoreKey()) || 'null'); } catch (e) { o = null; }
   if (!o || typeof o !== 'object') return null;
   const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : d;
-  const out = { pKey: /^([us]\d+|n)$/.test(o.pKey || '') ? o.pKey : '', ps: num(o.ps, 0.5, 2, 1), px: num(o.px, -0.5, 0.5, 0), py: num(o.py, -0.5, 0.5, 0), flip: o.flip === true, txts: introTxtClean(o.txts), selfIntro: typeof o.selfIntro === 'string' ? o.selfIntro.slice(0, 300) : '', bFit: o.bFit !== false, bk: (o.bk && typeof o.bk === 'object') ? { on: o.bk.on === true, auto: o.bk.auto !== false, a: num(o.bk.a, 0.05, 0.6, 0.18), s: num(o.bk.s, 1, 4, 1.6), x: num(o.bk.x, -1, 1, 0), y: num(o.bk.y, -1, 1, 0) } : null, scenario: typeof o.scenario === 'string' ? o.scenario.slice(0, 40) : '', anchors: introDefaultAnchors() };
+  const out = { pKey: /^([us]\d+|n)$/.test(o.pKey || '') ? o.pKey : '', ps: num(o.ps, 0.5, 2, 1), px: num(o.px, -0.5, 0.5, 0), py: num(o.py, -0.5, 0.5, 0), flip: o.flip === true, txts: introTxtClean(o.txts), selfIntro: typeof o.selfIntro === 'string' ? o.selfIntro.slice(0, 300) : '', bFit: o.bFit !== false, pAuto: (typeof o.pAuto === 'boolean') ? o.pAuto : (num(o.ps, 0.5, 2, 1) === 1 && num(o.px, -0.5, 0.5, 0) === 0 && num(o.py, -0.5, 0.5, 0) === 0), bk: (o.bk && typeof o.bk === 'object') ? { on: o.bk.on === true, auto: o.bk.auto !== false, a: num(o.bk.a, 0.05, 0.6, 0.18), s: num(o.bk.s, 1, 4, 1.6), x: num(o.bk.x, -1, 1, 0), y: num(o.bk.y, -1, 1, 0) } : null, scenario: typeof o.scenario === 'string' ? o.scenario.slice(0, 40) : '', anchors: introDefaultAnchors() };
   if (o.anchors && typeof o.anchors === 'object') ['head', 'arm', 'body', 'leg'].forEach(k => { const a = o.anchors[k]; if (a && typeof a === 'object') out.anchors[k] = { x: num(a.x, 0, 1, out.anchors[k].x), y: num(a.y, 0, 1, out.anchors[k].y) }; });
   return out;
 }
@@ -895,6 +975,7 @@ function introApplyToControls() {
     const au = ov.querySelector('#intro-bk-auto'); if (au) au.checked = bk.auto !== false;
     const mb = ov.querySelector('#intro-bk-manual'); if (mb) mb.style.display = bk.auto !== false ? 'none' : '';
     const f = ov.querySelector('#intro-bfit'); if (f) f.checked = introState.bFit !== false;
+    const pa = ov.querySelector('#intro-pauto'); if (pa) pa.checked = introState.pAuto !== false;
     set('#intro-bk-a', Math.round(bk.a * 100)); set('#intro-bk-s', Math.round(bk.s * 100)); set('#intro-bk-x', Math.round(bk.x * 100)); set('#intro-bk-y', Math.round(bk.y * 100)); }
   const fl = ov.querySelector('#intro-flip'); if (fl) fl.checked = !!introState.flip;
   ov.querySelectorAll('input[name="intro-layout"]').forEach(r => { r.checked = r.value === introState.layout; });
@@ -983,7 +1064,7 @@ async function introSaveAllLayouts() {
       await new Promise(r => setTimeout(r, 0));
       const cv = document.createElement('canvas');
       try {
-        introDraw(cv, Object.assign({}, st, { layout: k, hilite: false, faceRects: [], _k: st.hq !== false ? 2 : 1 }), data);
+        introDraw(cv, Object.assign({}, st, { layout: k, hilite: false, faceRects: [], _k: st.hq === true ? 2 : 1 }), data);
         const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/png'));
         files.push({ name: `${nm}_紹介_${INTRO_LAYOUT_SHORT[k]}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
       } catch (e) { failed.push(INTRO_LAYOUT_SHORT[k]); }
@@ -1138,13 +1219,9 @@ function introSyncFaceSliders() {
 // 札 key を (x, y) へ動かす(画像の座標)。「位置も全部いっしょに」がオンなら、ほかの札も同じだけ動かす
 // 立ち絵が画像のどこにあるか(四角)。立ち絵の描き方(introDrawPortrait)と同じ計算
 function introPortraitRect(W, H, st) {
-  const im = st.pImg; if (!im) return null;
-  const iw = im.naturalWidth, ih = im.naturalHeight, lay = st.layout;
-  const base = lay === 'v' ? Math.min(H * 0.95 / ih, W / iw) : lay === 'b' ? Math.min(H * 0.70 / ih, W * 0.62 / iw) : Math.min(H / ih, W * 0.5 / iw);
-  const s = base * st.ps * (lay === 'b' && st._fit ? st._fit : 1);
-  const cx = (lay === 'h' ? W * 0.27 : W / 2) + st.px * W;
-  const bottom = (lay === 'b' ? H * 0.78 : H) + st.py * H;
-  return { x: cx - iw * s / 2, y: bottom - ih * s, w: iw * s, h: ih * s };
+  if (!st.pImg) return null;
+  const g = introPortraitGeom(W, H, st);
+  return { x: g.cx - g.iw * g.s / 2, y: g.bottom - g.ih * g.s, w: g.iw * g.s, h: g.ih * g.s };
 }
 // 表情差分の札を、文字・パネル・立ち絵(絵のある所だけ)・ほかの札を避けて、空いている所に自動で並べる。
 // 置けないときは、札を小さくして試す。それでも置けなければ、動かさずに知らせる
@@ -1483,26 +1560,33 @@ function introDrawMain(cv, st, data) {
   introDrawBackground(ctx, W, H, st);
   st._fit = 1; st._geom = null;
   if (st.layout === 'b') { const bf = introBodyFit(ctx, st, data, W, H); st._fit = bf.fit; st._geom = bf.geom; }
+  // 情報パネルの大きさ・位置を先に決める(立ち絵を自動で合わせるのに使う)
+  let PL = null;
+  if (st.layout !== 'b') {
+    const vertical = st.layout === 'v';
+    const PAD = vertical ? 34 : 36;
+    let pw, px, maxH;
+    if (vertical) { pw = W - 80; px = 40; maxH = 740; } else { pw = 740; px = W - 40 - pw; maxH = H - 80; }
+    const iw = pw - PAD * 2;
+    // 中身の大きさを、入りきるまで縮めて決める
+    let fs = 1, built = null;
+    for (; fs >= 0.549; fs -= 0.05) {
+      built = introBuildContent(ctx, data, st, iw, fs, !vertical);
+      if (built.h + PAD * 2 <= maxH) break;
+    }
+    const overflow = built.h + PAD * 2 > maxH;
+    const ph = Math.min(maxH, Math.round(built.h + PAD * 2));
+    const py = vertical ? H - 40 - ph : Math.round((H - ph) / 2);
+    PL = { vertical, PAD, pw, px, iw, fs, built, overflow, ph, py };
+    st._pz = { top: vertical ? (st.occ[1] ? st.occ[1].h : 230) : 24, panelTop: py - 14, panelX: px };
+  }
   introDrawBackBackdrop(ctx, W, H, st);
   introDrawPortrait(ctx, W, H, st);
   if (st.layout !== 'v') introDrawFaces(ctx, W, H, st);
   if (st.layout === 'b') return introDrawBodyLayout(ctx, st, data, W, H);
-  const vertical = st.layout === 'v';
-  const PAD = vertical ? 34 : 36;
-  let pw, px, maxH;
-  if (vertical) { pw = W - 80; px = 40; maxH = 740; } else { pw = 740; px = W - 40 - pw; maxH = H - 80; }
-  const iw = pw - PAD * 2;
+  const { vertical, PAD, pw, px, iw, fs, built, overflow, ph, py } = PL;
   // 名前と、ポジション・クラス(縦長は、画像の上に直接書く)
   if (vertical) introDrawHeader(ctx, W, st, data);
-  // 中身の大きさを、入りきるまで縮めて決める
-  let fs = 1, built = null;
-  for (; fs >= 0.549; fs -= 0.05) {
-    built = introBuildContent(ctx, data, st, iw, fs, !vertical);
-    if (built.h + PAD * 2 <= maxH) break;
-  }
-  const overflow = built.h + PAD * 2 > maxH;
-  const ph = Math.min(maxH, Math.round(built.h + PAD * 2));
-  const py = vertical ? H - 40 - ph : Math.round((H - ph) / 2);
   st.occ.push({ x: px, y: py, w: pw, h: ph });
   ctx.save();
   introRoundRect(ctx, px, py, pw, ph, 4);
@@ -1565,7 +1649,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, hq: prefs.hq, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, txts: [], selfIntro: '', bk: { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, hq: prefs.hq, showTitle: prefs.showTitle, plName: prefs.plName, plId: prefs.plId, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, pAuto: true, bFit: true, txts: [], selfIntro: '', bk: { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -1596,6 +1680,10 @@ function openIntroImage() {
         <button type="button" class="sec" id="intro-tpl-del" style="white-space:nowrap;">消す</button>
         <button type="button" class="sec" id="intro-tpl-undo" style="white-space:nowrap;">↶ 使う前に戻す</button>
       </div>
+      <label style="${lab}margin-top:10px;"><input type="checkbox" id="intro-title" ${introState.showTitle !== false ? 'checked' : ''}> いちばん上に、ゲームのタイトル「永い後日談のネクロニカ」を入れる</label>
+      <div style="${h}">PLの名前・ID（空なら載せません）</div>
+      <input type="text" id="intro-plname" maxlength="20" readonly placeholder="ここを押して、PLの名前を入れる（20字まで）" style="width:100%;box-sizing:border-box;cursor:pointer;">
+      <input type="text" id="intro-plid" maxlength="30" readonly placeholder="ここを押して、PLのIDを入れる（例：@xxxx。30字まで）" style="width:100%;box-sizing:border-box;cursor:pointer;margin-top:4px;">
       <div style="${h}">シナリオ名（空なら載せません）</div>
       <input type="text" id="intro-scenario" maxlength="40" readonly placeholder="ここを押して、シナリオ名を入れる（例：深潮のハロウポート）" style="width:100%;box-sizing:border-box;cursor:pointer;">
       <div style="${h}">自己紹介（空なら載せません。300字まで。パネルの下に出ます）</div>
@@ -1622,6 +1710,7 @@ function openIntroImage() {
         <div>上下 <input type="range" id="intro-py" min="-50" max="50" step="1" value="0" style="vertical-align:middle;width:60%;"></div>
         <label style="${lab}"><input type="checkbox" id="intro-flip"> 左右を反転する</label>
         <button type="button" class="sec" id="intro-pos-reset">位置をもどす</button>
+        <label id="intro-pauto-box" style="${lab}"><input type="checkbox" id="intro-pauto" checked> 縦長・横長：立ち絵の大きさと位置を、自動で合わせる（下のスライダーで、さらに動かせます）</label>
         <label id="intro-bfit-box" style="${lab}display:none;"><input type="checkbox" id="intro-bfit" checked> 人体図：札に重ならないよう、立ち絵と札の大きさを自動で合わせる</label>
         <details id="intro-txt-box" style="margin-top:8px;"><summary style="cursor:pointer;color:#9fd8ff;">文字・セリフを入れる（最大6つ）</summary>
           <div id="intro-txt-list"></div>
@@ -1692,7 +1781,7 @@ function openIntroImage() {
       </details>
       <div style="${h}">載せる項目（名前とクラスは、いつも載ります）</div>
       ${INTRO_SHOW_ITEMS.map(([k, n]) => `<label style="${lab}"><input type="checkbox" class="intro-show" data-k="${k}" ${introState.show[k] ? 'checked' : ''}> ${n}</label>`).join('')}
-      <label style="${lab}margin-top:12px;"><input type="checkbox" id="intro-hq" ${introState.hq !== false ? 'checked' : ''}> 高画質で保存（2倍の大きさ。ファイルは大きくなります）</label>
+      <label style="${lab}margin-top:12px;display:none;"><input type="checkbox" id="intro-hq" ${introState.hq === true ? 'checked' : ''}> 高画質で保存（2倍の大きさ。ファイルは大きくなります）</label>
       <div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end;">
         <button type="button" class="sec" id="intro-bigview">大きく確認</button>
         <button type="button" class="sec" id="intro-cancel">やめる</button>
@@ -1708,7 +1797,7 @@ function openIntroImage() {
   const ch = introLoadCharSettings();
   let pk = '';
   if (ch) {
-    Object.assign(introState, { ps: ch.ps, px: ch.px, py: ch.py, flip: ch.flip, anchors: ch.anchors, scenario: ch.scenario, bFit: ch.bFit, txts: ch.txts || [], selfIntro: ch.selfIntro || '', bk: ch.bk || introState.bk });
+    Object.assign(introState, { ps: ch.ps, px: ch.px, py: ch.py, flip: ch.flip, anchors: ch.anchors, scenario: ch.scenario, bFit: ch.bFit, pAuto: ch.pAuto, txts: ch.txts || [], selfIntro: ch.selfIntro || '', bk: ch.bk || introState.bk });
     introTxtRefresh();
     introApplyToControls();
     pk = ch.pKey;
@@ -1733,6 +1822,7 @@ function introSyncControls() {
   ov.querySelector('#intro-ps-v').textContent = Math.round(introState.ps * 100) + '%';
   ov.querySelectorAll('.intro-th').forEach(b => { b.style.borderColor = (introState.pKey === b.dataset.key) ? '#fff' : '#555'; });
   ov.querySelector('#intro-anchor-box').style.display = (introState.layout === 'b' && introState.show.parts) ? '' : 'none';
+  { const pb = ov.querySelector('#intro-pauto-box'); if (pb) pb.style.display = introState.layout !== 'b' ? '' : 'none'; }
   { const bb = ov.querySelector('#intro-bfit-box'); if (bb) bb.style.display = (introState.layout === 'b' && introState.show.parts) ? '' : 'none'; }
   const fbox = ov.querySelector('#intro-f-files');
   if (fbox) {
@@ -1777,6 +1867,11 @@ function introWire(ov, saved) {
   ov.addEventListener('click', e => { if (e.target === ov) introCloseDialog(); });
   q('#intro-cancel').onclick = introCloseDialog;
   q('#intro-self').addEventListener('click', e => { const st = introState, ta = e.currentTarget; introEditText('自己紹介（300字まで）', st.selfIntro, 300, true, v => { if (introState !== st) return; st.selfIntro = v; ta.value = v; introSaveCharSettings(); introRenderSoon(); }); });
+  q('#intro-title').addEventListener('change', e => { introState.showTitle = !!e.target.checked; introSavePrefs(); introRenderSoon(); });
+  [['#intro-plname', 'plName', 'PLの名前（20字まで。空なら載せません）', 20], ['#intro-plid', 'plId', 'PLのID（30字まで。空なら載せません）', 30]].forEach(([sel, key, ttl, max]) => {
+    const el = q(sel); el.value = introState[key] || '';
+    el.addEventListener('click', () => { const st = introState; introEditText(ttl, st[key], max, false, v => { if (introState !== st) return; st[key] = v; el.value = v; introSavePrefs(); introRenderSoon(); }); });
+  });
   q('#intro-scenario').addEventListener('click', e => { const st = introState, el = e.currentTarget; introEditText('シナリオ名（40字まで。空なら載せません）', st.scenario, 40, false, v => { if (introState !== st) return; st.scenario = v; el.value = v; introSaveCharSettings(); introRenderSoon(); }); });
   ov.querySelectorAll('input[name="intro-layout"]').forEach(r => r.addEventListener('change', () => { introState.layout = r.value; introState.faces.forEach(f => { f.pos = null; }); introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   ov.querySelectorAll('.intro-sw').forEach(b => b.addEventListener('click', () => { introState.bg = b.dataset.bg; introState.bgImg = null; introState.fileError = ''; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
@@ -1815,6 +1910,7 @@ function introWire(ov, saved) {
     ov.querySelectorAll('.intro-anc').forEach(r => { r.value = Math.round(introState.anchors[r.dataset.k][r.dataset.ax] * 100); });
     introRenderSoon();
   };
+  q('#intro-pauto').addEventListener('change', e => { introState.pAuto = !!e.target.checked; introRenderSoon(); });
   q('#intro-bfit').addEventListener('change', e => { introState.bFit = !!e.target.checked; introRenderSoon(); });
   [['a', 'a', 100], ['s', 's', 100], ['x', 'x', 100], ['y', 'y', 100]].forEach(([id, k, d]) => q('#intro-bk-' + id).addEventListener('input', e => { introState.bk[k] = Number(e.target.value) / d; introRenderSoon(); }));
   introTxtWire(ov);
@@ -1952,7 +2048,7 @@ function introWire(ov, saved) {
     let data, cv = null;
     try { data = introGatherData(); } catch (e) { introSetStatus('画像を作れませんでした。（' + (e && e.message ? e.message : e) + '）', true); return; }
     // 高画質(2倍)で描く。描けなかったとき(メモリ不足など)は、ふつうの大きさで描き直す
-    for (const k of (st.hq !== false ? [2, 1] : [1])) {
+    for (const k of (st.hq === true ? [2, 1] : [1])) {
       const c = document.createElement('canvas');
       try { introDraw(c, Object.assign({}, st, { _k: k, hilite: false, faceRects: [] }), data); cv = c; break; }
       catch (e) { c.width = 0; c.height = 0; }
@@ -1973,7 +2069,7 @@ function introBigView() {
   const cv = document.createElement('canvas');
   try {
     introState.hilite = false;
-    introDraw(cv, Object.assign({}, introState, { _k: introState.hq !== false ? 2 : 1, faceRects: [] }), introGatherData());
+    introDraw(cv, Object.assign({}, introState, { _k: introState.hq === true ? 2 : 1, faceRects: [] }), introGatherData());
   } catch (e) { introState.hilite = hl; fail('大きく表示できませんでした。（' + (e && e.message ? e.message : e) + '）'); return; }
   introState.hilite = hl;
   cv.toBlob(b => {
