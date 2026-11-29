@@ -1278,6 +1278,37 @@ function introBodyFit(ctx, st, data, W, H) {
   return res;
 }
 
+// 文字の入力は、短い別の画面で行う(長い画面・大きなプレビューの下にある入力欄は、キーボードに隠れて見えなくなるため)
+function introEditText(title, value, max, multiline, onDone) {
+  if (document.getElementById('intro-edit-ov')) return;
+  const pov = document.createElement('div');
+  pov.id = 'intro-edit-ov';
+  pov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:10003;padding:12px 16px;overflow-y:auto;';
+  const field = multiline
+    ? `<textarea id="intro-edit-f" rows="5" maxlength="${max}" style="width:100%;box-sizing:border-box;font-size:16px;"></textarea>`
+    : `<input type="text" id="intro-edit-f" maxlength="${max}" style="width:100%;box-sizing:border-box;font-size:16px;">`;
+  pov.innerHTML = `<div style="max-width:420px;margin:0 auto;background:#18181c;border:1.5px solid #8b0000;border-radius:10px;padding:12px;color:#eee;">
+    <div style="color:#f0a0a0;font-weight:bold;margin-bottom:6px;">${escapeHtml(title)}</div>
+    ${field}
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px;">
+      <span id="intro-edit-n" style="font-size:.76rem;color:#aaa;"></span>
+      <span><button type="button" class="sec" id="intro-edit-cancel" style="white-space:nowrap;">やめる</button>
+      <button type="button" id="intro-edit-ok" style="white-space:nowrap;min-width:5em;">決定</button></span>
+    </div></div>`;
+  document.body.appendChild(pov);
+  try { lockOverlayForKeyboard(pov); } catch (e) { /* 画面の固定ができなくても、入力はできる */ }
+  const f = pov.querySelector('#intro-edit-f'), n = pov.querySelector('#intro-edit-n');
+  f.value = String(value || '');
+  const cnt = () => { n.textContent = `${f.value.length}/${max}字`; };
+  cnt(); f.addEventListener('input', cnt);
+  const close = () => { pov.remove(); };
+  pov.querySelector('#intro-edit-cancel').onclick = close;
+  pov.querySelector('#intro-edit-ok').onclick = () => {
+    try { onDone(f.value.slice(0, max)); } catch (e) { /* 反映できなくても、画面は閉じる */ }
+    close();
+  };
+  setTimeout(() => { try { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } catch (e) { /* フォーカスできなくても入力はできる */ } }, 50);
+}
 // 文字・セリフの入力欄を、いまの状態から作り直す
 function introTxtRefresh() {
   const box = document.getElementById('intro-txt-list');
@@ -1285,7 +1316,7 @@ function introTxtRefresh() {
   const list = introState.txts || (introState.txts = []);
   const sel = (o, k, opts) => `<select data-k="${k}">${opts.map(([v, n]) => `<option value="${v}"${o[k] === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
   box.innerHTML = list.map((o, i) => `<div class="intro-txt-row" data-i="${i}" style="border:1px solid #444;border-radius:6px;padding:6px;margin-top:6px;">
-    <textarea data-k="t" rows="2" maxlength="200" placeholder="セリフや文字（改行できます）" style="width:100%;box-sizing:border-box;">${escapeHtml(o.t)}</textarea>
+    <textarea data-k="t" rows="2" readonly placeholder="ここを押して、セリフや文字を入れる" style="width:100%;box-sizing:border-box;cursor:pointer;">${escapeHtml(o.t)}</textarea>
     <div>左右 <input type="range" data-k="x" min="0" max="100" value="${Math.round(o.x * 100)}" style="vertical-align:middle;width:60%;"></div>
     <div>上下 <input type="range" data-k="y" min="0" max="100" value="${Math.round(o.y * 100)}" style="vertical-align:middle;width:60%;"></div>
     <div>大きさ <input type="range" data-k="size" min="16" max="140" value="${o.size}" style="vertical-align:middle;width:55%;"></div>
@@ -1319,6 +1350,12 @@ function introTxtWire(ov) {
     introSaveCharSettings(); introRenderSoon();
   };
   box.addEventListener('input', upd); box.addEventListener('change', upd);
+  box.addEventListener('click', e => {
+    if (!(e.target.tagName === 'TEXTAREA' && e.target.dataset.k === 't')) return;
+    const row = e.target.closest('.intro-txt-row'); if (!row || !introState) return;
+    const st = introState, o = st.txts[Number(row.dataset.i)], ta = e.target; if (!o) return;
+    introEditText('文字・セリフ', o.t, 200, true, v => { if (introState !== st) return; o.t = v; ta.value = v; introSaveCharSettings(); introRenderSoon(); });
+  });
   box.addEventListener('click', e => {
     if (!e.target.classList.contains('intro-txt-del')) return;
     const row = e.target.closest('.intro-txt-row'); if (!row || !introState) return;
@@ -1514,9 +1551,9 @@ function openIntroImage() {
         <button type="button" class="sec" id="intro-tpl-undo" style="white-space:nowrap;">↶ 使う前に戻す</button>
       </div>
       <div style="${h}">シナリオ名（空なら載せません）</div>
-      <input type="text" id="intro-scenario" maxlength="40" placeholder="例：深潮のハロウポート" style="width:100%;box-sizing:border-box;">
+      <input type="text" id="intro-scenario" maxlength="40" readonly placeholder="ここを押して、シナリオ名を入れる（例：深潮のハロウポート）" style="width:100%;box-sizing:border-box;cursor:pointer;">
       <div style="${h}">自己紹介（空なら載せません。300字まで。パネルの下に出ます）</div>
-      <textarea id="intro-self" rows="3" maxlength="300" placeholder="例：深潮の港で目を覚ました人形。口数は少ないが、仲間のことをよく見ている。" style="width:100%;box-sizing:border-box;"></textarea>
+      <textarea id="intro-self" rows="3" readonly placeholder="ここを押して、自己紹介を入れる（例：深潮の港で目を覚ました人形。口数は少ないが、仲間のことをよく見ている。）" style="width:100%;box-sizing:border-box;cursor:pointer;"></textarea>
       <div style="${h}">背景</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">${sw}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
@@ -1590,7 +1627,7 @@ function openIntroImage() {
           <div>左右 <input type="range" id="intro-fpx" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
           <div>上下 <input type="range" id="intro-fpy" min="0" max="100" step="1" value="50" style="vertical-align:middle;width:60%;"></div>
           <div style="font-size:.78rem;color:#ffd54a;margin-top:8px;">札の名前（札の下に載せるとき）と、並び順</div>
-          <input type="text" id="intro-fcap" maxlength="12" placeholder="例：笑顔" style="width:60%;box-sizing:border-box;">
+          <input type="text" id="intro-fcap" maxlength="12" readonly placeholder="ここを押して、名前を入れる（例：笑顔）" style="width:60%;box-sizing:border-box;">
           <div style="margin-top:6px;"><button type="button" class="sec" id="intro-f-left">← 前へ</button> <button type="button" class="sec" id="intro-f-right">後ろへ →</button></div>
           <button type="button" class="sec" id="intro-f-del" style="margin-top:8px;">この札を外す</button>
         </div>
@@ -1692,8 +1729,8 @@ function introWire(ov, saved) {
   const q = s => ov.querySelector(s);
   ov.addEventListener('click', e => { if (e.target === ov) introCloseDialog(); });
   q('#intro-cancel').onclick = introCloseDialog;
-  q('#intro-self').addEventListener('input', e => { introState.selfIntro = e.target.value.slice(0, 300); introRenderSoon(); });
-  q('#intro-scenario').addEventListener('input', e => { introState.scenario = e.target.value.slice(0, 40); introRenderSoon(); });
+  q('#intro-self').addEventListener('click', e => { const st = introState, ta = e.currentTarget; introEditText('自己紹介（300字まで）', st.selfIntro, 300, true, v => { if (introState !== st) return; st.selfIntro = v; ta.value = v; introSaveCharSettings(); introRenderSoon(); }); });
+  q('#intro-scenario').addEventListener('click', e => { const st = introState, el = e.currentTarget; introEditText('シナリオ名（40字まで。空なら載せません）', st.scenario, 40, false, v => { if (introState !== st) return; st.scenario = v; el.value = v; introSaveCharSettings(); introRenderSoon(); }); });
   ov.querySelectorAll('input[name="intro-layout"]').forEach(r => r.addEventListener('change', () => { introState.layout = r.value; introState.faces.forEach(f => { f.pos = null; }); introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   ov.querySelectorAll('.intro-sw').forEach(b => b.addEventListener('click', () => { introState.bg = b.dataset.bg; introState.bgImg = null; introState.fileError = ''; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   q('#intro-bg-file').onclick = () => q('#intro-bg-input').click();
@@ -1803,7 +1840,11 @@ function introWire(ov, saved) {
   q('#intro-f-left').onclick = () => introMoveOrder(-1);
   q('#intro-f-right').onclick = () => introMoveOrder(1);
   q('#intro-fcapon').addEventListener('change', e => { introState.showCap = !!e.target.checked; introRenderSoon(); });
-  q('#intro-fcap').addEventListener('input', e => { introUndoGesture(); const f = introState.faces.find(q2 => q2.key === introState.sel); if (f) { f.cap = e.target.value.slice(0, 12); introRenderSoon(); } });
+  q('#intro-fcap').addEventListener('click', e => {
+    const st = introState, el = e.currentTarget, key = st.sel, f0 = st.faces.find(q2 => q2.key === key);
+    if (!f0) { introSetStatus('先に、名前を付ける札を選んでください', true); return; }
+    introEditText('札の名前（12字まで）', f0.cap || '', 12, false, v => { if (introState !== st) return; const f = st.faces.find(q2 => q2.key === key); if (!f) return; introUndoGesture(); f.cap = v.slice(0, 12); el.value = f.cap; introRenderSoon(); });
+  });
   q('#intro-f-del').onclick = () => { if (introState.sel) introRemoveFace(introState.sel); };
   q('#intro-big').onclick = () => {
     const cv = q('#intro-canvas'), big = cv.dataset.big !== '1';
