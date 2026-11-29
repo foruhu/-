@@ -520,6 +520,9 @@ function renameSelectedSave() {
   const nn = input.trim().slice(0, 60);
   if (!nn) return alert('名前が空です。変更しませんでした');
   if (nn === cur) return;
+  // 一覧で見分けがつかなくなるので、同じ名前の別のキャラがいるときは、確認する
+  const dup = Object.keys(sheets).filter(k => k !== id && k !== 'autosave_draft' && sheets[k] && sheets[k].name === nn);
+  if (dup.length && !confirm(`「${nn}」という保存名は、すでに${dup.length}人のキャラクターに付いています。\n一覧で見分けにくくなりますが、このまま変更しますか？`)) return;
   entry.name = nn;
   if (!setSavedSheets(sheets)) return; // 失敗したときは、setSavedSheets が理由を知らせる
   // 下書きがこのキャラの下書きなら、「元: ○○」の表示も合わせる

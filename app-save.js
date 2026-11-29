@@ -361,7 +361,7 @@ function describeSaveDiff(oldData, newData) {
       const removed = Object.keys(count).reduce((s, x) => s + count[x], 0);
       if (added || removed) lines.push(`・${DIFF_LIST_LABELS[k]}：${B.length}件（前回は${A.length}件）／入れ替わり${Math.max(added, removed)}件`);
     });
-    if (lines.length === 0) return '前回の保存から変わっているところはありません。';
+    if (lines.length === 0) return '前回の保存から変わっているところはありません。\n（立ち絵は、入れ替えた時点で保存されているので、ここには出ません）';
     const shown = lines.slice(0, 14);
     return '前回の保存からの変更点：\n' + shown.join('\n') + (lines.length > shown.length ? `\n…ほか${lines.length - shown.length}項目` : '');
   } catch (e) {
@@ -381,6 +381,9 @@ function saveData() {
     const defaultName = data.name || 'ドール';
     const inputName = prompt('保存するキャラクター名を入力してください', defaultName);
     if (inputName === null) return; // キャンセル
+    const newName = (inputName || defaultName);
+    const dupN = Object.keys(sheets).filter(k => k !== 'autosave_draft' && sheets[k] && sheets[k].name === newName).length;
+    if (dupN && !confirm(`「${newName}」という保存名は、すでに${dupN}人のキャラクターに付いています。\n一覧で見分けにくくなりますが、このまま保存しますか？\n（別のキャラとして保存します。上書きではありません）`)) return;
     id = 'char_' + Date.now();
     sheets[id] = {
       name: inputName || defaultName,
