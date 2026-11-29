@@ -51,12 +51,13 @@ function introLoadPrefs() {
     show,
     isize: [240, 360, 480, 720].includes(o.isize) ? o.isize : 480,
     ibg: o.ibg === 'color' ? 'color' : 'none',
-    ibgc: (typeof o.ibgc === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.ibgc)) ? o.ibgc : '#ffffff'
+    ibgc: (typeof o.ibgc === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.ibgc)) ? o.ibgc : '#ffffff',
+    hq: o.hq !== false
   };
 }
 function introSavePrefs() {
   if (!introState) return;
-  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show, isize: introState.isize, ibg: introState.ibg, ibgc: introState.ibgc })); } catch (e) { /* 残せなくても、使うには困らない */ }
+  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show, isize: introState.isize, ibg: introState.ibg, ibgc: introState.ibgc, hq: introState.hq !== false })); } catch (e) { /* 残せなくても、使うには困らない */ }
 }
 
 // ---------- 画像の読み込み ----------
@@ -982,7 +983,7 @@ async function introSaveAllLayouts() {
       await new Promise(r => setTimeout(r, 0));
       const cv = document.createElement('canvas');
       try {
-        introDraw(cv, Object.assign({}, st, { layout: k, hilite: false, faceRects: [] }), data);
+        introDraw(cv, Object.assign({}, st, { layout: k, hilite: false, faceRects: [], _k: st.hq !== false ? 2 : 1 }), data);
         const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/png'));
         files.push({ name: `${nm}_紹介_${INTRO_LAYOUT_SHORT[k]}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
       } catch (e) { failed.push(INTRO_LAYOUT_SHORT[k]); }
@@ -1463,15 +1464,19 @@ function introDrawTexts(ctx, W, H, st) {
 // 紹介画像を描く(本体のあとに、文字・セリフを重ねる)
 function introDraw(cv, st, data) {
   const r = introDrawMain(cv, st, data);
-  try { introDrawTexts(cv.getContext('2d'), cv.width, cv.height, st); } catch (e) { /* 文字が描けなくても、画像は出す */ }
+  const K = (st._k === 2) ? 2 : 1;
+  try { introDrawTexts(cv.getContext('2d'), Math.round(cv.width / K), Math.round(cv.height / K), st); } catch (e) { /* 文字が描けなくても、画像は出す */ }
   return r;
 }
 // 紹介画像の本体を cv に描く。入りきらない項目があれば、overflow: true を返す
 function introDrawMain(cv, st, data) {
   const L = INTRO_LAYOUTS[st.layout] || INTRO_LAYOUTS.v;
   const W = L.w, H = L.h;
-  cv.width = W; cv.height = H;
+  // 保存・ZIP・大きく確認のときは、2倍の大きさで描く(st._k)。座標は、いつもの大きさ(W×H)のまま描ける
+  const K = (st._k === 2) ? 2 : 1;
+  cv.width = W * K; cv.height = H * K;
   const ctx = cv.getContext('2d');
+  if (K !== 1) ctx.scale(K, K);
   ctx.textBaseline = 'alphabetic';
   st.occ = [{ x: W - 260, y: H - 34, w: 260, h: 34 }];     // 札を自動で置くときに避ける場所(文字・パネルなど)。描くたびに作り直す
   if (st.layout !== 'h') { try { st.occ.push({ x: 0, y: 0, w: W, h: 34 + introTitleBlock(ctx, st, data, W - 112, 1).h + 14 }); } catch (e) { st.occ.push({ x: 0, y: 0, w: W, h: 230 }); } }
@@ -1560,7 +1565,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, txts: [], selfIntro: '', bk: { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, hq: prefs.hq, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, txts: [], selfIntro: '', bk: { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -1687,7 +1692,8 @@ function openIntroImage() {
       </details>
       <div style="${h}">載せる項目（名前とクラスは、いつも載ります）</div>
       ${INTRO_SHOW_ITEMS.map(([k, n]) => `<label style="${lab}"><input type="checkbox" class="intro-show" data-k="${k}" ${introState.show[k] ? 'checked' : ''}> ${n}</label>`).join('')}
-      <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;">
+      <label style="${lab}margin-top:12px;"><input type="checkbox" id="intro-hq" ${introState.hq !== false ? 'checked' : ''}> 高画質で保存（2倍の大きさ。ファイルは大きくなります）</label>
+      <div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end;">
         <button type="button" class="sec" id="intro-bigview">大きく確認</button>
         <button type="button" class="sec" id="intro-cancel">やめる</button>
         <button type="button" id="intro-save">画像を保存する</button>
@@ -1940,13 +1946,21 @@ function introWire(ov, saved) {
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   })();
   ov.querySelectorAll('.intro-show').forEach(c => c.addEventListener('change', () => { introState.show[c.dataset.k] = !!c.checked; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
+  q('#intro-hq').addEventListener('change', e => { introState.hq = !!e.target.checked; introSavePrefs(); });
   q('#intro-save').onclick = () => {
-    const cv = q('#intro-canvas');
-    introState.hilite = false;
-    try { introDraw(cv, introState, introGatherData()); } catch (e) { introState.hilite = true; introSetStatus('画像を作れませんでした。（' + (e && e.message ? e.message : e) + '）', true); return; }
-    const nm = (introGatherData().name || 'character').replace(/[\\/:*?"<>|]/g, '_');
-    const back = () => { if (introState) { introState.hilite = true; introRenderSoon(); } };
-    Promise.resolve(exportIntroImage(cv, nm + '_紹介_' + (INTRO_LAYOUT_SHORT[introState.layout] || '') + '.png')).then(back, back);
+    const st = introState;
+    let data, cv = null;
+    try { data = introGatherData(); } catch (e) { introSetStatus('画像を作れませんでした。（' + (e && e.message ? e.message : e) + '）', true); return; }
+    // 高画質(2倍)で描く。描けなかったとき(メモリ不足など)は、ふつうの大きさで描き直す
+    for (const k of (st.hq !== false ? [2, 1] : [1])) {
+      const c = document.createElement('canvas');
+      try { introDraw(c, Object.assign({}, st, { _k: k, hilite: false, faceRects: [] }), data); cv = c; break; }
+      catch (e) { c.width = 0; c.height = 0; }
+    }
+    if (!cv) { introSetStatus('画像を作れませんでした。「高画質」のチェックを外して、もう一度お試しください', true); return; }
+    const nm = (data.name || 'character').replace(/[\\/:*?"<>|]/g, '_');
+    const done = () => { cv.width = 0; cv.height = 0; };
+    Promise.resolve(exportIntroImage(cv, nm + '_紹介_' + (INTRO_LAYOUT_SHORT[st.layout] || '') + '.png')).then(done, done);
   };
 }
 
@@ -1959,7 +1973,7 @@ function introBigView() {
   const cv = document.createElement('canvas');
   try {
     introState.hilite = false;
-    introDraw(cv, introState, introGatherData());
+    introDraw(cv, Object.assign({}, introState, { _k: introState.hq !== false ? 2 : 1, faceRects: [] }), introGatherData());
   } catch (e) { introState.hilite = hl; fail('大きく表示できませんでした。（' + (e && e.message ? e.message : e) + '）'); return; }
   introState.hilite = hl;
   cv.toBlob(b => {
