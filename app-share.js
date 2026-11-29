@@ -447,8 +447,19 @@ const SUPABASE_URL = 'https://mdasgxjuwrweoxndgdbm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1kYXNneGp1d3J3ZW94bmRnZGJtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTczNzksImV4cCI6MjEwMjI5MzM3OX0.gqOrziRFncLXP8YwUEGmOxmtCChJ1sPYQhGSvRdXkl8';
 
 // 圧縮済みの共有文字列をSupabaseに保存し、発行されたランダムトークン（推測されにくい文字列）を返す
+// サーバーへの通信。10秒で打ち切り、通信そのものが失敗したとき(ブラウザの「Load failed」「Failed to fetch」)は、分かる言葉にする
+async function supabaseFetch(url, init) {
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), 10000) : null;
+  try {
+    return await fetch(url, ctl ? Object.assign({}, init, { signal: ctl.signal }) : init);
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('サーバーが10秒以内に応答しませんでした');
+    throw new Error('サーバーに接続できませんでした（通信できない、またはサーバーが止まっている可能性があります。' + (e && e.message ? e.message : '') + '）');
+  } finally { if (timer) clearTimeout(timer); }
+}
 async function saveCharacterToSupabase(encodedPayload, viewOnly) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/create_character`, {
+  const res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/rpc/create_character`, {
     method: 'POST',
     headers: {
       'apikey': SUPABASE_ANON_KEY,
@@ -466,7 +477,7 @@ async function saveCharacterToSupabase(encodedPayload, viewOnly) {
 // トークンから、保存されていた共有文字列と閲覧専用フラグを取得する
 // （直接テーブルを読み取るのではなく、トークンが一致した場合のみ1件返す専用関数を経由する）
 async function loadCharacterFromSupabase(token) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_character_by_token`, {
+  const res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/rpc/get_character_by_token`, {
     method: 'POST',
     headers: {
       'apikey': SUPABASE_ANON_KEY,
