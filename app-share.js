@@ -260,7 +260,7 @@ function exportCcfolia() {
     if (ex.faces.length) out.data.faces = ex.faces; else delete out.data.faces;
     const jsonText = JSON.stringify(out);
     const done = () => { showToast('✔ コピーしました'); note.textContent = 'コピーしました。ココフォリアのルーム画面（盤面）に貼り付け（Ctrl+V / Cmd+V）すると、キャラクターの駒が作成されます。'; };
-    const manual = () => { showToast('⚠ 自動コピーに失敗しました。手動でコピーしてください'); prompt('自動コピーに失敗しました。以下のデータを手動でコピーし、ココフォリアの盤面に貼り付けてください：', jsonText); };
+    const manual = () => { showToast('⚠ 自動コピーに失敗しました。手動でコピーしてください'); showCopyDialog('自動コピーに失敗しました。以下のデータを手動でコピーし、ココフォリアの盤面に貼り付けてください：', jsonText); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(jsonText).then(done).catch(manual);
     else manual();
   };
@@ -376,6 +376,46 @@ async function decodeShareString(encoded) {
   return decodeURIComponent(escape(atob(encoded)));
 }
 
+// 長いURLやコードを、手でコピーできる画面に出す。iPhoneでは、時間のかかる処理のあとに自動コピーできないことがあるため、
+// 画面の「コピー」ボタン(押した操作の中でコピーする)と、「共有する」ボタンを付ける。文字は、全部選べる欄に出す
+function showCopyDialog(message, text) {
+  const old = document.getElementById('copy-dialog'); if (old) old.remove();
+  const ov = document.createElement('div');
+  ov.id = 'copy-dialog';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:#fff;color:#222;max-width:460px;width:100%;border-radius:10px;padding:14px;font-size:.86rem;line-height:1.6;max-height:90vh;overflow:auto;';
+  box.innerHTML = `<div style="margin-bottom:6px;">${escapeHtml(message)}</div>
+    <textarea id="copy-dialog-ta" readonly rows="6" style="width:100%;box-sizing:border-box;font-size:.78rem;word-break:break-all;"></textarea>
+    <div style="font-size:.74rem;color:#666;margin:2px 0 8px;">${String(text).length}文字</div>
+    <div id="copy-dialog-msg" style="font-size:.78rem;min-height:1.2em;margin-bottom:6px;"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+      ${navigator.share ? '<button type="button" id="copy-dialog-share">共有する</button>' : ''}
+      <button type="button" id="copy-dialog-copy">コピー</button>
+      <button type="button" id="copy-dialog-close">閉じる</button>
+    </div>`;
+  ov.appendChild(box); document.body.appendChild(ov);
+  const ta = box.querySelector('#copy-dialog-ta'), msg = box.querySelector('#copy-dialog-msg');
+  ta.value = String(text);
+  const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#b00020' : '#0a6a2a'; };
+  const selectAll = () => { try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); } catch (e) { /* 選べなくても、手で選べる */ } };
+  selectAll();
+  box.querySelector('#copy-dialog-copy').onclick = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(ta.value); say('✔ コピーしました', false); return; }
+      throw new Error('no clipboard');
+    } catch (e) {
+      selectAll();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+      say(ok ? '✔ コピーしました' : 'コピーできませんでした。文字を長押しして、「コピー」を選んでください', !ok);
+    }
+  };
+  const sh = box.querySelector('#copy-dialog-share');
+  if (sh) sh.onclick = async () => { try { await navigator.share({ text: ta.value }); } catch (e) { if (e && e.name !== 'AbortError') say('共有できませんでした。「コピー」を使ってください', true); } };
+  box.querySelector('#copy-dialog-close').onclick = () => ov.remove();
+  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+}
+
 async function exportShareCode() {
   const data = getFullData();
   const json = JSON.stringify(data);
@@ -393,10 +433,10 @@ async function exportShareCode() {
 
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(encoded).then(finish).catch(() => {
-      prompt('自動コピーに失敗しました。以下のコードを手動でコピーしてください：', encoded);
+      showCopyDialog('自動コピーに失敗しました。以下のコードを手動でコピーしてください：', encoded);
     });
   } else {
-    prompt('以下のコードをコピーしてください：', encoded);
+    showCopyDialog('以下のコードをコピーしてください：', encoded);
   }
 }
 
@@ -517,10 +557,10 @@ async function exportShareURL() {
       navigator.clipboard.writeText(url).then(() => {
         alert(`共有URLをクリップボードにコピーしました。（${url.length}文字）\n\nLINEなどに貼り付けて送ると、相手がそのURLを開くだけで自動的にこのキャラクターが読み込まれます。`);
       }).catch(() => {
-        prompt('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
+        showCopyDialog('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
       });
     } else {
-      prompt('以下のURLをコピーしてください：', url);
+      showCopyDialog('以下のURLをコピーしてください：', url);
     }
   };
 
@@ -596,10 +636,10 @@ async function exportViewURL() {
       navigator.clipboard.writeText(url).then(() => {
         alert(`閲覧用URLをクリップボードにコピーしました。（${url.length}文字）\n\nこのURLを開くと、自動的に表示モード（編集不可）でこのキャラクターが表示されます。相手のブラウザには保存されません。`);
       }).catch(() => {
-        prompt('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
+        showCopyDialog('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
       });
     } else {
-      prompt('以下のURLをコピーしてください：', url);
+      showCopyDialog('以下のURLをコピーしてください：', url);
     }
   };
 
@@ -1496,8 +1536,8 @@ function renderShareList() {
 
 function copyShareURL(token) {
   const url = shareUrlOf(token);
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => alert('URLをコピーしました')).catch(() => prompt('URLをコピーしてください：', url));
-  else prompt('URLをコピーしてください：', url);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => alert('URLをコピーしました')).catch(() => showCopyDialog('URLをコピーしてください：', url));
+  else showCopyDialog('URLをコピーしてください：', url);
 }
 
 function removeShareRecord(token) {
