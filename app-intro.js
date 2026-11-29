@@ -627,7 +627,9 @@ async function introSaveFaceIcons() {
       for (let i = 0; i < done.length; i++) files.push({ name: names[i], data: new Uint8Array(await done[i].blob.arrayBuffer()) });
       cciDownloadBlob(cciMakeZip(files), `${base}_表情アイコン.zip`);
     }
-    say(`✔ ${done.length}枚のアイコンを書き出しました${done.length > 1 ? '（ZIP）' : ''}` + (failed.length ? `　※収められなかった画像：${failed.join('、')}` : ''), failed.length > 0);
+    const dup = Object.values(used).some(v => v > 1);
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    say(`✔ ${done.length}枚のアイコンを書き出しました${done.length > 1 ? '（ZIP）' : ''}` + (dup ? '　※同じ名前の札があったので、名前の後ろに番号を付けました' : '') + (failed.length ? `　※収められなかった画像：${failed.join('、')}` : '') + (ios ? '　※iPhoneは、「ダウンロード」の確認が出たら押してください。「ファイル」アプリに入ります。何も出ないときは、Safariでこのサイトのダウンロードを許可して、もう一度お試しください' : ''), failed.length > 0);
   } catch (e) {
     say('書き出せませんでした。（' + (e && e.message ? e.message : e) + '）', true);
   } finally {
@@ -1049,7 +1051,7 @@ function openIntroImage() {
           <select id="intro-f-ibg" aria-label="アイコンの背景"><option value="none">背景は透過</option><option value="color">背景に色を付ける</option></select>
           <input type="color" id="intro-f-ibgc" aria-label="背景の色" style="width:38px;height:30px;padding:0;">
         </div>
-        <div style="margin-top:6px;"><button type="button" class="sec" id="intro-f-icons">顔のアイコンだけ保存（ココフォリア用）</button></div>
+        <div style="margin-top:6px;"><button type="button" class="sec" id="intro-f-same2" style="margin-right:6px;">顔の切り出しを、全部そろえる</button><button type="button" class="sec" id="intro-f-icons">顔のアイコンだけ保存（ココフォリア用）</button></div>
         <div id="intro-f-iconmsg" style="display:none;font-size:.78rem;margin-top:4px;line-height:1.5;"></div>
       </div>
       </details>
@@ -1233,6 +1235,7 @@ function introWire(ov, saved) {
   };
   q('#intro-fs').addEventListener('input', e => { introUndoGesture(); introState.fscale = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
   q('#intro-f-icons').onclick = () => introSaveFaceIcons();
+  q('#intro-f-same2').onclick = () => q('#intro-f-same').click();
   q('#intro-f-isize').value = String(introState.isize);
   q('#intro-f-ibg').value = introState.ibg;
   q('#intro-f-ibgc').value = introState.ibgc;
@@ -1300,12 +1303,23 @@ function introBigView() {
     const ov = document.createElement('div');
     ov.id = 'intro-bigov';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.95);z-index:10003;overflow:auto;-webkit-overflow-scrolling:touch;';
-    ov.innerHTML = `<div style="position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:rgba(0,0,0,.8);color:#ddd;font-size:.8rem;"><span>タップで、等倍と全体を切り替え</span><button type="button" class="sec" id="intro-big-x">閉じる</button></div><img id="intro-big-img" alt="紹介画像の確認" style="display:block;max-width:100%;margin:0 auto;">`;
+    ov.innerHTML = `<div style="position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:rgba(0,0,0,.8);color:#ddd;font-size:.8rem;"><span>タップで、等倍と全体を切り替え。2本指で拡大・縮小</span><button type="button" class="sec" id="intro-big-x">閉じる</button></div><img id="intro-big-img" alt="紹介画像の確認" style="display:block;max-width:100%;margin:0 auto;">`;
     document.body.appendChild(ov);
     const img = ov.querySelector('#intro-big-img');
     img.src = url;
     let full = false;
-    img.onclick = () => { full = !full; img.style.maxWidth = full ? 'none' : '100%'; };
+    let scale = 1, p0 = 0, s0 = 1, pinched = false;
+    const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const apply = () => { img.style.maxWidth = 'none'; img.style.width = Math.round(scale * 100) + '%'; };
+    img.onclick = () => { if (pinched) { pinched = false; return; } full = !full; scale = full ? Math.max(1, (img.naturalWidth || 1080) / Math.max(1, ov.clientWidth)) : 1; if (full) apply(); else { img.style.maxWidth = '100%'; img.style.width = ''; } };
+    ov.addEventListener('touchstart', e => { if (e.touches.length === 2) { p0 = dist(e.touches); s0 = scale; pinched = true; } }, { passive: true });
+    ov.addEventListener('touchmove', e => {
+      if (e.touches.length !== 2 || !p0) return;
+      e.preventDefault();
+      scale = Math.max(1, Math.min(5, s0 * dist(e.touches) / p0));
+      full = scale > 1; apply();
+    }, { passive: false });
+    ov.addEventListener('touchend', e => { if (e.touches.length < 2) p0 = 0; }, { passive: true });
     const close = () => { ov.remove(); if (url) URL.revokeObjectURL(url); url = null; };
     ov.querySelector('#intro-big-x').onclick = close;
     img.onerror = () => { close(); if (introState) fail('大きく表示できませんでした'); };
