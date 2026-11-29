@@ -96,7 +96,7 @@ function introGatherData() {
   ['頭', '腕', '胴', '脚'].forEach(lab => {
     const list = (d.parts || []).filter(p => p.name && (p.location || '').includes(lab));
     const names = list.map(p => (p.isBroken ? '×' : '') + p.name);
-    const items = list.map(p => ({ name: (p.isBroken ? '×' : '') + p.name, timing: p.timing || '' }));
+    const items = list.map(p => ({ name: (p.isBroken ? '×' : '') + p.name, timing: p.timing || '', broken: !!p.isBroken }));
     if (names.length) parts.push({ label: lab, names, items });
   });
   return {
@@ -412,7 +412,7 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
     const anchors = st.anchors || introDefaultAnchors();
     const BONE = '#eadfcf', BONE2 = '#c9b8a0', RED = '#8b1a1a', THREAD = '#b01c1c';
     const rh = 46, hh = 64, nfz = 27;
-    const rowsOf = g => g.items && g.items.length ? g.items : g.names.map(n => ({ name: n, timing: '' }));     // パーツは、全部載せる
+    const rowsOf = g => g.items && g.items.length ? g.items : g.names.map(n => ({ name: n, timing: '', broken: /^×/.test(n) }));     // パーツは、全部載せる
     const ncw = 380, npad = 16, GAP = 14, TOPM = 130, BOTM = H - py + 16;     // 上は題名、下はパネルに重ならないようにする
     const ncards = [];
     const sideSpecs = { L: [['頭', 'head', 0.17], ['胴', 'body', 0.43]], R: [['腕', 'arm', 0.29], ['脚', 'leg', 0.57]] };
@@ -484,18 +484,32 @@ function introDrawBodyLayout(ctx, st, data, W, H) {
         const y = c.y + npad + hh + i * rh + rh / 2;
         ctx.textBaseline = 'middle';
         if (r.more) { ctx.font = `${nfz - 3}px ${INTRO_TITLE_FONT}`; ctx.fillStyle = BONE2; ctx.fillText(`…ほか${r.more}件`, c.x + npad, y); return; }
-        // タイミング(右端の札)と、名前(長いときは詰める)を、1行に並べる
-        let tw = 0;
+        // 壊れているパーツ：名前に取り消し線を引いて暗くし、「破損」の札を付ける。タイミング(右端の札)と名前を、1行に並べる
+        const broken = !!r.broken, shown = broken ? String(r.name).replace(/^×/, '') : r.name;
+        let tw = 0, bw = 0;
         if (r.timing) { ctx.font = `bold 17px ${F}`; tw = ctx.measureText(r.timing).width + 16; }
-        let nm = r.name; ctx.font = `${nfz}px ${INTRO_TITLE_FONT}`;
-        const nmax = c.w - npad * 2 - (tw ? tw + 10 : 0);
+        if (broken) { ctx.font = `bold 17px ${F}`; bw = ctx.measureText('破損').width + 14; }
+        let nm = shown; ctx.font = `${nfz}px ${INTRO_TITLE_FONT}`;
+        const nmax = c.w - npad * 2 - (tw ? tw + 8 : 0) - (bw ? bw + 8 : 0);
         while (nm.length > 1 && ctx.measureText(nm).width > nmax) nm = nm.slice(0, -1);
-        if (nm !== r.name) nm = nm.slice(0, -1) + '…';
-        ctx.fillStyle = BONE; ctx.fillText(nm, c.x + npad, y);
+        if (nm !== shown) nm = nm.slice(0, -1) + '…';
+        ctx.fillStyle = broken ? '#8f7f78' : BONE; ctx.fillText(nm, c.x + npad, y);
+        if (broken) {
+          const nw = ctx.measureText(nm).width;
+          ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(c.x + npad - 2, y + 1); ctx.lineTo(c.x + npad + nw + 2, y + 1); ctx.stroke();
+        }
+        let rx = c.x + c.w - npad;
         if (r.timing) {
-          const tx = c.x + c.w - npad - tw;
-          ctx.fillStyle = RED; ctx.fillRect(tx, y - 13, tw, 26);
-          ctx.font = `bold 17px ${F}`; ctx.fillStyle = BONE; ctx.fillText(r.timing, tx + 8, y + 1);
+          rx -= tw;
+          ctx.fillStyle = broken ? '#4a2a2a' : RED; ctx.fillRect(rx, y - 13, tw, 26);
+          ctx.font = `bold 17px ${F}`; ctx.fillStyle = broken ? '#a89890' : BONE; ctx.fillText(r.timing, rx + 8, y + 1);
+          rx -= 8;
+        }
+        if (broken) {
+          rx -= bw;
+          ctx.strokeStyle = '#e04a3a'; ctx.lineWidth = 2; ctx.strokeRect(rx, y - 12, bw, 24);
+          ctx.font = `bold 17px ${F}`; ctx.fillStyle = '#ff8a7a'; ctx.fillText('破損', rx + 7, y + 1);
         }
         if (i < c.rows.length - 1) {
           ctx.strokeStyle = 'rgba(201,184,160,.25)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
