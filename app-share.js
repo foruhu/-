@@ -1509,7 +1509,7 @@ function confirmIssueShare(isView) {
     const box = document.createElement('div');
     box.style.cssText = 'background:#fff;color:#222;max-width:420px;width:100%;border-radius:10px;padding:16px;font-size:.86rem;line-height:1.6;max-height:90vh;overflow:auto;';
     box.innerHTML = `<div style="font-weight:bold;font-size:.95rem;margin-bottom:6px;">${kind}URLの作り方を選んでください</div>
-      <div style="margin-bottom:10px;">どちらも、URLを知っている人は誰でもキャラクターを読み込めます。</div>
+      <div style="margin-bottom:10px;">どちらも、URLを知っている人は誰でもキャラクターを読み込めます。<br><span style="font-size:.78rem;color:#666;">サーバーが止まっていて保存できないときは、「サーバーに保存しない（長いURL）」を選んでください。</span></div>
       <button type="button" data-k="server" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">
         <b>サーバーに保存する（短いURL）</b><br><span style="font-size:.78rem;">データを外部サーバーに保存します。作ったURLは取り消せません。一覧に控えが残ります。</span></button>
       <button type="button" data-k="inline" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">
