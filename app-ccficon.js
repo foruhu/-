@@ -213,7 +213,7 @@ async function exportCcfIcons() {
     }
     if (cciState !== st) return;
     if (!done.length) { cciSetStatus('どの画像も1MB以内に収められませんでした。大きさを小さくして、もう一度お試しください', true); return; }
-    const names = done.map(d => `${base}_${cciSafeName(d.item.label)}_${d.size}.png`);
+    const names = done.map(d => `${base}_アイコン_${cciSafeName(d.item.label)}_${d.size}.png`);
     // 同じ名前が重なったら、番号を付ける
     const used = {};
     names.forEach((n, i) => { used[n] = (used[n] || 0) + 1; if (used[n] > 1) names[i] = n.replace(/\.png$/, `_${used[n]}.png`); });

@@ -1510,6 +1510,15 @@ function confirmIssueShare(isView) {
     box.style.cssText = 'background:#fff;color:#222;max-width:420px;width:100%;border-radius:10px;padding:16px;font-size:.86rem;line-height:1.6;max-height:90vh;overflow:auto;';
     box.innerHTML = `<div style="font-weight:bold;font-size:.95rem;margin-bottom:6px;">${kind}URLの作り方を選んでください</div>
       <div style="margin-bottom:10px;">どちらも、URLを知っている人は誰でもキャラクターを読み込めます。<br><span style="font-size:.78rem;color:#666;">サーバーが止まっていて保存できないときは、「サーバーに保存しない（長いURL）」を選んでください。</span></div>
+      <div style="margin:0 0 10px;padding:8px;border:1px solid #ccd;border-radius:8px;background:#f6f8ff;font-size:.78rem;">
+        <b>このURLに入るもの</b>
+        <ul style="margin:4px 0 0;padding-left:1.2em;">
+          <li>シートの内容ぜんぶ（名前・能力・スキル・パーツ・メモ・チャパレ・駒の設定など）</li>
+          <li>${isView ? '小さくした立ち絵の画像（1枚）が、一覧用に入ります' : '立ち絵の画像は<b>入りません</b>（下の「許可」を付けたときだけ、小さくした1枚が入ります）'}</li>
+          <li>${isView ? '受け取った人は<b>読むだけ</b>で、書き換えて保存することはできません' : '受け取った人は、自分のブラウザに読み込んで、書き換えられます（あなたのデータは変わりません）'}</li>
+          <li>URLを知っている人は、誰でも読み込めます。他の人に見せたくない内容がないか、確かめてください</li>
+        </ul>
+      </div>
       <button type="button" data-k="server" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">
         <b>サーバーに保存する（短いURL）</b><br><span style="font-size:.78rem;">データを外部サーバーに保存します。作ったURLは取り消せません。一覧に控えが残ります。</span></button>
       <button type="button" data-k="inline" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">

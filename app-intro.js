@@ -229,13 +229,39 @@ function introBuildContent(ctx, data, st, iw, fs, headerInPanel) {
     title('マニューバ');
     data.parts.forEach(g => {
       const y0 = y;
+      const its = (g.items && g.items.length) ? g.items : g.names.map(n => ({ name: n, timing: '', broken: /^×/.test(n) }));
+      const size = st.show.ptags && g.items && g.items.length ? u * 0.92 : u, x0 = u * 2.3;
+      const font = `${size}px ${F}`;
+      ctx.font = font;
+      const clip = (str, maxW) => { let t = str; while (t.length > 1 && ctx.measureText(t).width > maxW) t = t.slice(0, -1); return t === str ? t : t.slice(0, -1) + '…'; };
+      const dim = '#8f7f78';
       if (st.show.ptags && g.items && g.items.length) {
-        g.items.forEach(it => {
-          const d = it.timing || '';
-          text(d ? `${it.name}　〔${d}〕` : it.name, u * 2.3, u * 0.92, '#fff');
+        // 1つ1行：名前＋〔タイミング〕。壊れているパーツは、名前を暗くして取り消し線を引き、「破損」を付ける
+        its.forEach(it => {
+          const nm = String(it.name).replace(/^×/, '');
+          const tag = [it.broken ? '破損' : '', it.timing || ''].filter(Boolean).join(' / ');
+          const tail = tag ? `　〔${tag}〕` : '';
+          ctx.font = font;
+          const tw = ctx.measureText(tail).width;
+          const name = clip(nm, iw - x0 - tw);
+          ops.push({ t: 'runs', x: x0, y: y + size, font, runs: [{ s: name, color: it.broken ? dim : '#fff', strike: !!it.broken }].concat(tail ? [{ s: tail, color: it.broken ? '#ff8a7a' : '#fff' }] : []) });
+          y += Math.round(size * 1.42);
         });
       } else {
-        text(g.names.join('・'), u * 2.3, u, '#fff');
+        // 名前を「・」でつなぎ、入りきらなければ折り返す。壊れているものは、名前ごとに取り消し線
+        const pieces = its.map((it, i) => ({ s: String(it.name).replace(/^×/, ''), broken: !!it.broken, sep: i < its.length - 1 ? '・' : '' }));
+        let line = [], lw = 0;
+        const flush = () => { if (line.length) { ops.push({ t: 'runs', x: x0, y: y + size, font, runs: line }); y += Math.round(size * 1.42); line = []; lw = 0; } };
+        pieces.forEach(pc => {
+          ctx.font = font;
+          const nm = clip(pc.s, iw - x0 - ctx.measureText(pc.sep).width);
+          const w = ctx.measureText(nm + pc.sep).width;
+          if (line.length && lw + w > iw - x0) flush();
+          line.push({ s: nm, color: pc.broken ? dim : '#fff', strike: pc.broken });
+          if (pc.sep) line.push({ s: pc.sep, color: '#fff' });
+          lw += w;
+        });
+        flush();
       }
       ops.push({ t: 'badge', s: g.label, x: 0, y: y0 - u * 0.05, sz: u * 1.55 });
       if (y - y0 < u * 1.55) y = y0 + Math.round(u * 1.55);
@@ -262,6 +288,16 @@ function introDrawOps(ctx, ops, ox, oy) {
   ctx.textBaseline = 'alphabetic';
   ops.forEach(o => {
     if (o.t === 'text') { ctx.font = o.font; ctx.fillStyle = o.color; ctx.fillText(o.s, ox + o.x, oy + o.y); return; }
+    if (o.t === 'runs') {
+      ctx.font = o.font; let cx = ox + o.x;
+      o.runs.forEach(r => {
+        ctx.fillStyle = r.color; ctx.fillText(r.s, cx, oy + o.y);
+        const w = ctx.measureText(r.s).width;
+        if (r.strike) { ctx.strokeStyle = '#c0392b'; ctx.lineWidth = Math.max(2, parseFloat(o.font) * 0.08); ctx.beginPath(); ctx.moveTo(cx - 1, oy + o.y - parseFloat(o.font) * 0.3); ctx.lineTo(cx + w + 1, oy + o.y - parseFloat(o.font) * 0.3); ctx.stroke(); }
+        cx += w;
+      });
+      return;
+    }
     if (o.t === 'title') { o.block.draw(ctx, ox, oy + o.y); return; }
     if (o.t === 'badge') {
       ctx.fillStyle = '#8b1a1a'; ctx.fillRect(ox + o.x, oy + o.y, o.sz, o.sz);
@@ -671,7 +707,7 @@ async function introSaveFaceIcons() {
     }
     if (introState !== st) return;
     if (!done.length) { say('どの画像も1MB以内に収められませんでした', true); return; }
-    const names = done.map(d => `${base}_${cciSafeName((d.f.cap || '').trim() || d.f.label)}_${d.size}.png`);
+    const names = done.map(d => `${base}_表情アイコン_${cciSafeName((d.f.cap || '').trim() || d.f.label)}_${d.size}.png`);
     const used = {};
     names.forEach((n, i) => { used[n] = (used[n] || 0) + 1; if (used[n] > 1) names[i] = n.replace(/\.png$/, `_${used[n]}.png`); });
     if (done.length === 1) cciDownloadBlob(done[0].blob, names[0]);
@@ -762,12 +798,142 @@ function introSaveFaceSettingsSoon() {
 }
 function introSaveFaceSettings() {
   if (!introState || introState.restoring) return;
+  introSaveCharSettings();
   try {
     const items = introState.faces.filter(f => f.key[1] !== 'f').map(f => ({ key: f.key, pos: f.pos || null, crop: f.crop, cap: f.cap || '' }));
     const k = introFaceStoreKey();
     if (!items.length) { localStorage.removeItem(k); return; }
     localStorage.setItem(k, JSON.stringify({ items, fscale: introState.fscale, showCap: !!introState.showCap }));
   } catch (e) { /* 残せなくても、使うには困らない */ }
+}
+// ---------- 立ち絵の位置・大きさ・向き・人体図の糸の先・シナリオ名・立ち絵の選び方を、キャラごとに覚える(画像そのものは保存しない) ----------
+function introCharStoreKey() { return introFaceStoreKey().replace('necro_intro_faces_', 'necro_intro_char_'); }
+function introSaveCharSettings() {
+  if (!introState || introState.restoring) return;
+  try {
+    const pk = /^[us]\d+$/.test(introState.pKey || '') ? introState.pKey : (introState.pKey === 'n' ? 'n' : '');
+    localStorage.setItem(introCharStoreKey(), JSON.stringify({ pKey: pk, ps: introState.ps, px: introState.px, py: introState.py, flip: !!introState.flip, anchors: introState.anchors, scenario: introState.scenario || '' }));
+  } catch (e) { /* 残せなくても、使うには困らない */ }
+}
+function introLoadCharSettings() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(introCharStoreKey()) || 'null'); } catch (e) { o = null; }
+  if (!o || typeof o !== 'object') return null;
+  const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : d;
+  const out = { pKey: /^([us]\d+|n)$/.test(o.pKey || '') ? o.pKey : '', ps: num(o.ps, 0.5, 2, 1), px: num(o.px, -0.5, 0.5, 0), py: num(o.py, -0.5, 0.5, 0), flip: o.flip === true, scenario: typeof o.scenario === 'string' ? o.scenario.slice(0, 40) : '', anchors: introDefaultAnchors() };
+  if (o.anchors && typeof o.anchors === 'object') ['head', 'arm', 'body', 'leg'].forEach(k => { const a = o.anchors[k]; if (a && typeof a === 'object') out.anchors[k] = { x: num(a.x, 0, 1, out.anchors[k].x), y: num(a.y, 0, 1, out.anchors[k].y) }; });
+  return out;
+}
+// いまの状態を、画面の部品(スライダー・入力欄など)にも反映する
+function introApplyToControls() {
+  const ov = document.getElementById('intro-overlay');
+  if (!ov || !introState) return;
+  const set = (id, v) => { const e = ov.querySelector(id); if (e) e.value = v; };
+  set('#intro-ps', Math.round(introState.ps * 100)); set('#intro-px', Math.round(introState.px * 100)); set('#intro-py', Math.round(introState.py * 100));
+  set('#intro-scenario', introState.scenario || '');
+  const fl = ov.querySelector('#intro-flip'); if (fl) fl.checked = !!introState.flip;
+  ov.querySelectorAll('input[name="intro-layout"]').forEach(r => { r.checked = r.value === introState.layout; });
+  ov.querySelectorAll('.intro-show').forEach(c => { c.checked = !!introState.show[c.dataset.k]; });
+  ov.querySelectorAll('.intro-anc').forEach(r => { const a = introState.anchors[r.dataset.k]; if (a) r.value = Math.round(a[r.dataset.ax] * 100); });
+  const cap = ov.querySelector('#intro-fcapon'); if (cap) cap.checked = !!introState.showCap;
+  set('#intro-fs', Math.round(introState.fscale * 100));
+  set('#intro-dim', Math.round(introState.dim * 100));
+}
+
+// ---------- テンプレ(型・背景の見本・載せる項目・札の名前と大きさ をまとめて、名前を付けて保存) ----------
+const INTRO_TPL_KEY = 'necro_intro_templates';
+const INTRO_TPL_MAX = 8;
+function introTplLoad() {
+  let a = [];
+  try { a = JSON.parse(localStorage.getItem(INTRO_TPL_KEY) || '[]'); } catch (e) { a = []; }
+  if (!Array.isArray(a)) return [];
+  return a.filter(t => t && typeof t === 'object' && typeof t.name === 'string' && t.name).slice(0, INTRO_TPL_MAX).map(t => {
+    const show = {};
+    INTRO_SHOW_ITEMS.forEach(([k]) => { show[k] = !!(t.show && t.show[k] === true); });
+    return { name: t.name.slice(0, 20), layout: INTRO_LAYOUTS[t.layout] ? t.layout : 'v', bg: INTRO_BGS.some(b => b.id === t.bg) ? t.bg : 'necro', dim: (typeof t.dim === 'number' && t.dim >= 0 && t.dim <= 0.7) ? t.dim : 0.3, show, showCap: t.showCap === true, fscale: (typeof t.fscale === 'number' && t.fscale >= 0.5 && t.fscale <= 2) ? t.fscale : 1 };
+  });
+}
+function introTplStore(list) {
+  try { localStorage.setItem(INTRO_TPL_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
+}
+function introTplRefresh(selName) {
+  const sel = document.getElementById('intro-tpl');
+  if (!sel) return;
+  const list = introTplLoad();
+  sel.innerHTML = list.length ? list.map(t => `<option value="${escapeHtml(t.name)}">${escapeHtml(t.name)}</option>`).join('') : '<option value="">（保存したテンプレはありません）</option>';
+  if (selName && list.some(t => t.name === selName)) sel.value = selName;
+}
+function introTplUse() {
+  const sel = document.getElementById('intro-tpl');
+  const t = sel && introTplLoad().find(x => x.name === sel.value);
+  if (!t || !introState) { introSetStatus('使うテンプレを選んでください', true); return; }
+  introPushUndo();
+  introState.layout = t.layout; introState.bg = t.bg; introState.bgImg = null; introState.dim = t.dim;
+  introState.show = Object.assign({}, introState.show, t.show); introState.showCap = t.showCap; introState.fscale = t.fscale;
+  introApplyToControls(); introSavePrefs(); introSyncControls(); introRender();
+  introSetStatus(`テンプレ「${t.name}」を使いました（自分で選んだ背景の画像は外れます）`, false);
+}
+function introTplSaveCurrent() {
+  if (!introState) return;
+  const raw = prompt('テンプレの名前を入力してください（型・背景の見本・載せる項目をまとめて保存します。自分で選んだ背景の画像は保存されません）', '');
+  if (raw === null) return;
+  const name = raw.trim().slice(0, 20);
+  if (!name) { introSetStatus('名前が空です。保存しませんでした', true); return; }
+  const list = introTplLoad();
+  const i = list.findIndex(t => t.name === name);
+  if (i >= 0 && !confirm(`「${name}」は、すでにあります。上書きしますか？`)) return;
+  if (i < 0 && list.length >= INTRO_TPL_MAX) { introSetStatus(`テンプレは${INTRO_TPL_MAX}個までです。使わないものを「消す」で消してください`, true); return; }
+  const t = { name, layout: introState.layout, bg: introState.bg, dim: introState.dim, show: Object.assign({}, introState.show), showCap: !!introState.showCap, fscale: introState.fscale };
+  if (i >= 0) list[i] = t; else list.push(t);
+  if (!introTplStore(list)) { introSetStatus('保存できませんでした。このブラウザの保存容量がいっぱいかもしれません', true); return; }
+  introTplRefresh(name);
+  introSetStatus(`テンプレ「${name}」を保存しました`, false);
+}
+function introTplDelete() {
+  const sel = document.getElementById('intro-tpl');
+  const name = sel && sel.value;
+  if (!name) { introSetStatus('消すテンプレを選んでください', true); return; }
+  if (!confirm(`テンプレ「${name}」を消しますか？`)) return;
+  const list = introTplLoad().filter(t => t.name !== name);
+  if (!introTplStore(list)) { introSetStatus('消せませんでした', true); return; }
+  introTplRefresh();
+  introSetStatus(`テンプレ「${name}」を消しました`, false);
+}
+
+// ---------- 3つの型を、まとめて書き出す(ZIP) ----------
+const INTRO_LAYOUT_SHORT = { v: '縦長', h: '横長', b: '人体図' };
+async function introSaveAllLayouts() {
+  const st = introState;
+  if (!st || st.zipBusy) return;
+  const btn = document.getElementById('intro-zip');
+  if (typeof cciMakeZip !== 'function' || typeof cciDownloadBlob !== 'function') { introSetStatus('まとめ書き出しの機能を読み込めていません。ページを開き直してください', true); return; }
+  st.zipBusy = true; if (btn) btn.disabled = true;
+  const files = [], failed = [];
+  try {
+    const data = introGatherData();
+    const nm = cciSafeName((data.name || 'character'));
+    for (const k of ['v', 'h', 'b']) {
+      if (introState !== st) return;                      // 途中で閉じられた
+      introSetStatus(`書き出し中… ${INTRO_LAYOUT_SHORT[k]}`, false);
+      await new Promise(r => setTimeout(r, 0));
+      const cv = document.createElement('canvas');
+      try {
+        introDraw(cv, Object.assign({}, st, { layout: k, hilite: false, faceRects: [] }), data);
+        const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/png'));
+        files.push({ name: `${nm}_紹介_${INTRO_LAYOUT_SHORT[k]}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
+      } catch (e) { failed.push(INTRO_LAYOUT_SHORT[k]); }
+      cv.width = 0; cv.height = 0;
+    }
+    if (introState !== st) return;
+    if (!files.length) { introSetStatus('どの型も書き出せませんでした', true); return; }
+    cciDownloadBlob(cciMakeZip(files), `${nm}_紹介_全型.zip`);
+    introSetStatus(`✔ ${files.length}枚をZIPにして書き出しました` + (failed.length ? `　※書き出せなかった型：${failed.join('、')}` : ''), failed.length > 0);
+    if (typeof showToast === 'function') showToast('✔ 3つの型を書き出しました');
+  } catch (e) {
+    introSetStatus('書き出せませんでした。（' + (e && e.message ? e.message : e) + '）', true);
+  } finally {
+    st.zipBusy = false; const b2 = document.getElementById('intro-zip'); if (b2 && introState === st) b2.disabled = false;
+  }
 }
 async function introRestoreFaces(saved) {
   let o = null;
@@ -1129,6 +1295,13 @@ function openIntroImage() {
     <div style="padding:0 12px 14px;">
       <div style="${h}">型</div>
       ${Object.keys(INTRO_LAYOUTS).map(k => `<label style="${lab}"><input type="radio" name="intro-layout" value="${k}" ${k === introState.layout ? 'checked' : ''}> ${INTRO_LAYOUTS[k].label}</label>`).join('')}
+      <div style="${h}">テンプレ（型・背景の見本・載せる項目を、名前を付けて保存）</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <select id="intro-tpl" aria-label="テンプレ" style="max-width:100%;"></select>
+        <button type="button" class="sec" id="intro-tpl-use" style="white-space:nowrap;">使う</button>
+        <button type="button" class="sec" id="intro-tpl-save" style="white-space:nowrap;">今の設定を保存</button>
+        <button type="button" class="sec" id="intro-tpl-del" style="white-space:nowrap;">消す</button>
+      </div>
       <div style="${h}">シナリオ名（空なら載せません）</div>
       <input type="text" id="intro-scenario" maxlength="40" placeholder="例：深潮のハロウポート" style="width:100%;box-sizing:border-box;">
       <div style="${h}">背景</div>
@@ -1213,12 +1386,26 @@ function openIntroImage() {
         <button type="button" class="sec" id="intro-cancel">やめる</button>
         <button type="button" id="intro-save">画像を保存する</button>
       </div>
+      <div style="margin-top:8px;text-align:right;"><button type="button" class="sec" id="intro-zip">縦長・横長・人体図を、まとめて保存（ZIP）</button></div>
     </div></div>`;
   document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   introWire(ov, saved);
   introSyncControls();
   introRestoreFaces(saved);
-  if (saved.length) introUsePortraitSrc(saved[0], 'u0');
+  // 前回、このキャラで使った立ち絵の位置・大きさなどを、もどす
+  const ch = introLoadCharSettings();
+  let pk = '';
+  if (ch) {
+    Object.assign(introState, { ps: ch.ps, px: ch.px, py: ch.py, flip: ch.flip, anchors: ch.anchors, scenario: ch.scenario });
+    introApplyToControls();
+    pk = ch.pKey;
+  }
+  introTplRefresh();
+  const pm = /^([us])(\d+)$/.exec(pk || '');
+  if (pk === 'n') { introState.pKey = 'n'; introSyncControls(); introRender(); }
+  else if (pm && pm[1] === 'u' && saved[Number(pm[2])]) introUsePortraitSrc(saved[Number(pm[2])], pk);
+  else if (pm && pm[1] === 's' && introSamplesUsable() && INTRO_SAMPLES[Number(pm[2])]) introUsePortraitSrc('samples/' + INTRO_SAMPLES[Number(pm[2])].file + '.webp', pk);
+  else if (saved.length) introUsePortraitSrc(saved[0], 'u0');
   else if (introSamplesUsable()) introUsePortraitSrc('samples/' + INTRO_SAMPLES[0].file + '.webp', 's0');
   else introRender();
 }
@@ -1391,6 +1578,10 @@ function introWire(ov, saved) {
   q('#intro-fs').addEventListener('input', e => { introUndoGesture(); introState.fscale = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
   q('#intro-f-icons').onclick = () => introSaveFaceIcons();
   q('#intro-f-auto').onclick = () => introAutoPlaceFaces();
+  q('#intro-tpl-use').onclick = () => introTplUse();
+  q('#intro-tpl-save').onclick = () => introTplSaveCurrent();
+  q('#intro-tpl-del').onclick = () => introTplDelete();
+  q('#intro-zip').onclick = () => introSaveAllLayouts();
   q('#intro-f-same2').onclick = () => q('#intro-f-same').click();
   q('#intro-f-isize').value = String(introState.isize);
   q('#intro-f-ibg').value = introState.ibg;
@@ -1436,7 +1627,7 @@ function introWire(ov, saved) {
     try { introDraw(cv, introState, introGatherData()); } catch (e) { introState.hilite = true; introSetStatus('画像を作れませんでした。（' + (e && e.message ? e.message : e) + '）', true); return; }
     const nm = (introGatherData().name || 'character').replace(/[\\/:*?"<>|]/g, '_');
     const back = () => { if (introState) { introState.hilite = true; introRenderSoon(); } };
-    Promise.resolve(exportIntroImage(cv, nm + '_紹介.png')).then(back, back);
+    Promise.resolve(exportIntroImage(cv, nm + '_紹介_' + (INTRO_LAYOUT_SHORT[introState.layout] || '') + '.png')).then(back, back);
   };
 }
 

@@ -128,7 +128,7 @@ function exportSheetImage(opts) {
   });
 
   if (opts.returnCanvas) return { cv, bg: C.bg };
-  const fname = ((d.name || 'character') + (battle ? '_戦闘用' : '')).replace(/[\\/:*?"<>|]/g, '_') + '.png';
+  const fname = ((d.name || 'character') + '_シート' + (battle ? '_戦闘用' : '')).replace(/[\\/:*?"<>|]/g, '_') + '.png';
   savePngCanvas(cv, fname);
 }
 
@@ -230,10 +230,10 @@ function openGroupImageOptions() {
   const ov = document.createElement('div');
   ov.id = 'grp-opt-overlay';
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:10001;padding:16px;overflow-y:auto;';
-  const list = ids.map(id => `<label style="display:block;margin:3px 0;"><input type="checkbox" class="grp-chk" value="${escapeHtml(id)}"> ${escapeHtml(sheets[id].name || '(無名)')}${sheets[id].pl ? `<span style="color:#999;font-size:.75rem;">（PL：${escapeHtml(sheets[id].pl)}）</span>` : ''}</label>`).join('');
+  const list = ids.map(id => `<label style="display:block;margin:3px 0;"><input type="checkbox" class="grp-chk" value="${escapeHtml(id)}"> ${escapeHtml(sheets[id].name || '(無名)')}${sheets[id].pl ? `<span style="color:#999;font-size:.75rem;">（PL：${escapeHtml(sheets[id].pl)}）</span>` : ''}<span class="grp-mv" style="white-space:nowrap;"> <button type="button" class="sec grp-mvb" data-d="-1" aria-label="上へ" style="padding:0 6px;font-size:.72rem;">▲</button><button type="button" class="sec grp-mvb" data-d="1" aria-label="下へ" style="padding:0 6px;font-size:.72rem;">▼</button></span></label>`).join('');
   ov.innerHTML = `<div style="max-width:380px;margin:40px auto;background:#18181c;border:1.5px solid #8b0000;border-radius:10px;padding:14px;color:#eee;">
     <div style="color:#f0a0a0;font-weight:bold;margin-bottom:8px;">📚 卓まとめ画像</div>
-    <div style="font-size:.78rem;color:#aaa;margin-bottom:6px;">1枚に並べるキャラクターを選んでください（2〜${GROUP_IMG_MAX}人）。<span id="grp-count"></span></div>
+    <div style="font-size:.78rem;color:#aaa;margin-bottom:6px;">1枚に並べるキャラクターを選んでください（2〜${GROUP_IMG_MAX}人）。▲▼で、並ぶ順番を変えられます。<span id="grp-count"></span></div>
     <div id="grp-list" style="max-height:36vh;overflow-y:auto;border:1px solid #333;border-radius:6px;padding:6px;">${list || '<div style="color:#888;font-size:.78rem;">保存済みのキャラクターはありません。下の欄で、他の人の共有を足せます</div>'}</div>
     <div style="font-size:.8rem;color:#aaa;margin:10px 0 4px;">他の人のシートを足す（共有URL・閲覧用URL・共有コード）</div>
     <div><button type="button" class="sec" id="grp-pastebtn" style="white-space:nowrap;">＋ 他の人のシートを足す…</button></div>
@@ -272,7 +272,7 @@ function openGroupImageOptions() {
     const row = document.createElement('label');
     row.style.cssText = 'display:block;margin:3px 0;';
     const nm = String(data.name || '(無名)').slice(0, 30);
-    row.innerHTML = `<input type="checkbox" class="grp-chk" value="${escapeHtml(id)}" ${on ? 'checked' : ''}> ${escapeHtml(nm)}<span style="color:#9fd8ff;font-size:.75rem;">（他の人）</span> <button type="button" class="sec grp-xdel" data-id="${escapeHtml(id)}" style="padding:0 6px;font-size:.72rem;">外す</button>`;
+    row.innerHTML = `<input type="checkbox" class="grp-chk" value="${escapeHtml(id)}" ${on ? 'checked' : ''}> ${escapeHtml(nm)}<span style="color:#9fd8ff;font-size:.75rem;">（他の人）</span> <button type="button" class="sec grp-xdel" data-id="${escapeHtml(id)}" style="padding:0 6px;font-size:.72rem;">外す</button><span class="grp-mv" style="white-space:nowrap;"> <button type="button" class="sec grp-mvb" data-d="-1" aria-label="上へ" style="padding:0 6px;font-size:.72rem;">▲</button><button type="button" class="sec grp-mvb" data-d="1" aria-label="下へ" style="padding:0 6px;font-size:.72rem;">▼</button></span>`;
     const list = ov.querySelector('#grp-list');
     const hint = list.querySelector('div'); if (hint && !list.querySelector('label')) hint.remove();
     list.appendChild(row);
@@ -332,6 +332,17 @@ function openGroupImageOptions() {
     pov.querySelector('#grp-pclose').onclick = () => pov.remove();
     pov.querySelector('#grp-addbtn').onclick = addFromPaste;
   };
+  // 並び順：▲▼で、1つずつ動かす(画像には、ここに並んでいる順で載ります)
+  ov.addEventListener('click', e => {
+    const m = e.target.closest && e.target.closest('.grp-mvb'); if (!m) return;
+    e.preventDefault();
+    const lab = m.closest('label'), box = ov.querySelector('#grp-list');
+    if (!lab || !box) return;
+    try {
+      if (Number(m.dataset.d) < 0) { const p = lab.previousElementSibling; if (p && p.tagName === 'LABEL') box.insertBefore(lab, p); }
+      else { const n = lab.nextElementSibling; if (n && n.tagName === 'LABEL') box.insertBefore(n, lab); }
+    } catch (err) { /* 動かせなくても、そのまま使える */ }
+  });
   ov.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('.grp-xdel'); if (!b) return;
     e.preventDefault();

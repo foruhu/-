@@ -262,7 +262,7 @@ async function exportLineup() {
     const url = URL.createObjectURL(r.blob);
     const ua = navigator.userAgent || '';
     const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-    const fname = `立ち絵並べ_${st.items.length}人.png`;
+    const fname = `立ち絵並べ_${st.items.length}人_${({ h: '横長', v: '縦長', cc: 'ココフォリア' })[st.layout] || st.layout}.png`;
     if (isIOS) {
       showPngSaveOverlay(url);
     } else {
