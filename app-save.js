@@ -381,12 +381,12 @@ function saveData() {
     const defaultName = data.name || 'ドール';
     const inputName = prompt('保存するキャラクター名を入力してください', defaultName);
     if (inputName === null) return; // キャンセル
-    const newName = (inputName || defaultName);
-    const dupN = Object.keys(sheets).filter(k => k !== 'autosave_draft' && sheets[k] && sheets[k].name === newName).length;
+    const newName = (String(inputName || '').trim().slice(0, 60) || defaultName);     // 名前変更と同じく、前後の空白を除き、60字まで
+    const dupN = Object.keys(sheets).filter(k => k !== 'autosave_draft' && sheets[k] && normSaveName(sheets[k].name) === normSaveName(newName)).length;
     if (dupN && !confirm(`「${newName}」という保存名は、すでに${dupN}人のキャラクターに付いています。\n一覧で見分けにくくなりますが、このまま保存しますか？\n（別のキャラとして保存します。上書きではありません）`)) return;
     id = 'char_' + Date.now();
     sheets[id] = {
-      name: inputName || defaultName,
+      name: newName,
       pl: data.pl || '',
       savedAt: new Date().toISOString(),
       image: pendingImages[0] || null,

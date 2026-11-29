@@ -503,6 +503,8 @@ function quickSwitchToCharacter(id) {
 }
 
 // ==========================================================
+// 保存名の重複を調べるための、そろえ方：前後の空白を除き、全角・半角の違いと、大文字・小文字の違いを同じとみなす
+function normSaveName(s) { try { return String(s == null ? '' : s).normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase(); } catch (e) { return String(s || '').trim(); } }
 // 保存名の変更（一覧に出る名前だけを変える。シートの中のドール名は変わらない）
 // ==========================================================
 function renameSelectedSave() {
@@ -521,7 +523,7 @@ function renameSelectedSave() {
   if (!nn) return alert('名前が空です。変更しませんでした');
   if (nn === cur) return;
   // 一覧で見分けがつかなくなるので、同じ名前の別のキャラがいるときは、確認する
-  const dup = Object.keys(sheets).filter(k => k !== id && k !== 'autosave_draft' && sheets[k] && sheets[k].name === nn);
+  const dup = Object.keys(sheets).filter(k => k !== id && k !== 'autosave_draft' && sheets[k] && normSaveName(sheets[k].name) === normSaveName(nn));
   if (dup.length && !confirm(`「${nn}」という保存名は、すでに${dup.length}人のキャラクターに付いています。\n一覧で見分けにくくなりますが、このまま変更しますか？`)) return;
   entry.name = nn;
   if (!setSavedSheets(sheets)) return; // 失敗したときは、setSavedSheets が理由を知らせる

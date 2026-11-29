@@ -33,11 +33,12 @@ function lineupStoreOthers(data) {
   let list = lineupOthersLoad();
   // 同じ名前でも、絵がちがうものは、黙って入れ替えず、別の人として並べる(名前だけでは、同じ人か分からないため)
   const same = list.find(x => x.name === name && x.src === src);
+  const keepPinned = !!(same && same.pinned);     // 同じ共有を開き直しても、固定は外さない
   if (same) list = list.filter(x => x !== same);
   let name2 = name, k = 1;
   while (list.some(x => x.name === name2)) name2 = name.slice(0, 17) + '（' + (++k) + '）';
   const credit = typeof data.lineupCredit === 'string' ? data.lineupCredit.slice(0, 40) : '';
-  list.push({ id: 'o' + Date.now().toString(36), name: name2, src, credit });
+  list.push({ id: 'o' + Date.now().toString(36), name: name2, src, credit, pinned: keepPinned });
   // 多すぎるときは、固定していない古いものから消す(固定したものは、残す)
   while (list.length > LU_OTHERS_MAX) {
     const k = list.findIndex(x => !x.pinned);

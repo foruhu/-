@@ -867,7 +867,7 @@ function introTplUse() {
   const sel = document.getElementById('intro-tpl');
   const t = sel && introTplLoad().find(x => x.name === sel.value);
   if (!t || !introState) { introSetStatus('使うテンプレを選んでください', true); return; }
-  introPushUndo();
+  introPushUndo(true);
   introState.layout = t.layout; introState.bg = t.bg; introState.bgImg = null; introState.dim = t.dim;
   introState.show = Object.assign({}, introState.show, t.show); introState.showCap = t.showCap; introState.fscale = t.fscale;
   introApplyToControls(); introSavePrefs(); introSyncControls(); introRender();
@@ -969,12 +969,19 @@ async function introRestoreFaces(saved) {
 }
 const num2 = v => typeof v === 'number' && isFinite(v);
 // ---------- 元に戻す(札の位置・大きさ・顔の切り出し・名前) ----------
-function introSnapshot() {
-  return JSON.stringify({ fscale: introState.fscale, faces: introState.faces.map(f => ({ key: f.key, pos: f.pos || null, crop: f.crop, cap: f.cap || '' })) });
+function introSnapshot(withTpl) {
+  // withTpl：テンプレを使う前の状態(型・背景・載せる項目など)も、いっしょに残す。背景の画像は、番号を付けて、手元に取っておく
+  let tpl = null;
+  if (withTpl) {
+    let tok = '';
+    if (introState.bgImg) { introState._bgKeep = introState._bgKeep || {}; if (!introState.bgImg._tok) introState.bgImg._tok = 'b' + (++introState.seq) + '_' + Date.now(); tok = introState.bgImg._tok; introState._bgKeep[tok] = introState.bgImg; }
+    tpl = { layout: introState.layout, bg: introState.bg, dim: introState.dim, show: Object.assign({}, introState.show), showCap: !!introState.showCap, bgTok: tok };
+  }
+  return JSON.stringify({ tpl, fscale: introState.fscale, faces: introState.faces.map(f => ({ key: f.key, pos: f.pos || null, crop: f.crop, cap: f.cap || '' })) });
 }
-function introPushUndo() {
+function introPushUndo(withTpl) {
   if (!introState) return;
-  const sn = introSnapshot();
+  const sn = introSnapshot(withTpl);
   const u = introState.undo;
   if (u.length && u[u.length - 1] === sn) return;
   u.push(sn); if (u.length > 40) u.shift();
@@ -993,6 +1000,16 @@ function introUndo() {
   if (!introState || !introState.undo.length) return;
   let o; try { o = JSON.parse(introState.undo.pop()); } catch (e) { return; }
   introState.fscale = o.fscale || 1;
+  if (o.tpl && typeof o.tpl === 'object') {       // テンプレを使う前の状態に戻す
+    const t = o.tpl;
+    if (INTRO_LAYOUTS[t.layout]) introState.layout = t.layout;
+    if (INTRO_BGS.some(b => b.id === t.bg)) introState.bg = t.bg;
+    if (typeof t.dim === 'number') introState.dim = t.dim;
+    if (t.show && typeof t.show === 'object') introState.show = Object.assign({}, introState.show, t.show);
+    introState.showCap = !!t.showCap;
+    introState.bgImg = (t.bgTok && introState._bgKeep && introState._bgKeep[t.bgTok]) || null;
+    introApplyToControls(); introSavePrefs();
+  }
   o.faces.forEach(sv => { const f = introState.faces.find(q => q.key === sv.key); if (f) { f.pos = sv.pos; f.crop = sv.crop; f.cap = sv.cap; } });
   const fs = document.getElementById('intro-fs'); if (fs) fs.value = Math.round(introState.fscale * 100);
   introUpdateUndoBtn(); introSyncControls(); introRenderSoon();
@@ -1305,6 +1322,7 @@ function openIntroImage() {
         <button type="button" class="sec" id="intro-tpl-use" style="white-space:nowrap;">使う</button>
         <button type="button" class="sec" id="intro-tpl-save" style="white-space:nowrap;">今の設定を保存</button>
         <button type="button" class="sec" id="intro-tpl-del" style="white-space:nowrap;">消す</button>
+        <button type="button" class="sec" id="intro-tpl-undo" style="white-space:nowrap;">↶ 使う前に戻す</button>
       </div>
       <div style="${h}">シナリオ名（空なら載せません）</div>
       <input type="text" id="intro-scenario" maxlength="40" placeholder="例：深潮のハロウポート" style="width:100%;box-sizing:border-box;">
@@ -1585,6 +1603,7 @@ function introWire(ov, saved) {
   q('#intro-tpl-use').onclick = () => introTplUse();
   q('#intro-tpl-save').onclick = () => introTplSaveCurrent();
   q('#intro-tpl-del').onclick = () => introTplDelete();
+  q('#intro-tpl-undo').onclick = () => { if (!introState || !introState.undo.length) { introSetStatus('戻せる操作がありません', true); return; } introUndo(); };
   q('#intro-zip').onclick = () => introSaveAllLayouts();
   q('#intro-f-same2').onclick = () => q('#intro-f-same').click();
   q('#intro-f-isize').value = String(introState.isize);
