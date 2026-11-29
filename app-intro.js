@@ -625,9 +625,10 @@ async function introSaveFaceIcons() {
     const size = introState.isize || 480;
     const base = cciSafeName((document.getElementById('name')?.value || '').trim() || 'icon');
     const done = [], failed = [];
-    for (let i = 0; i < introState.faces.length; i++) {
-      const f = introState.faces[i];
-      say(`書き出し中… ${i + 1}/${introState.faces.length}枚目`, false);
+    const faces = introState.faces.slice();     // 書き出し中に札を外されても、対象がずれないよう、始めた時点の一覧で行う
+    for (let i = 0; i < faces.length; i++) {
+      const f = faces[i];
+      say(`書き出し中… ${i + 1}/${faces.length}枚目`, false);
       await new Promise(r => setTimeout(r, 0));
       if (introState !== st) return;     // 書き出し中に閉じられたら、やめる
       try {
