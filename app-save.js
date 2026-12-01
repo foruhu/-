@@ -627,6 +627,9 @@ function newBlankSheet() {
   if (typeof updateViewModeImage === 'function') updateViewModeImage('');
   isDirty = false;
   if (typeof autoResizeAllMemoTextareas === 'function') setTimeout(autoResizeAllMemoTextareas, 50);
+  // 白紙になったことが分かるよう、先頭へ戻して知らせる（失敗しても白紙にはなっている）
+  try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { try { window.scrollTo(0, 0); } catch (e2) {} }
+  if (typeof showToast === 'function') showToast('✔ 白紙に戻しました（「↩️ 元に戻す」で戻せます）');
 }
 
 // 読み込み中は寵の印を自動で付けず(前の使い道が残っていることがあるため)、終わってから、使い道と同じ名前の行に印を付ける(失敗しても必ず元に戻す)

@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-title" content="ドール設計図館">
 <meta name="application-name" content="ドール設計図館">
 <meta name="theme-color" content="#1c2a63">
-<link rel="stylesheet" href="style.css?v=371">
+<link rel="stylesheet" href="style.css?v=372">
 </head>
 <body>
 
@@ -44,7 +44,7 @@
   <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; padding: 2px;">
     <div id="editing-name" aria-live="polite"></div>
     <div class="edit-only" style="display: flex; justify-content: space-between; align-items: center;">
-      <span style="display:inline-flex;gap:4px;"><button type="button" class="undo-btn" id="undo-btn" onclick="undoLastAction()" disabled>↩️ 元に戻す</button><button type="button" class="undo-btn" id="redo-btn" onclick="redoLastAction()" disabled>↪️ やり直す</button></span>
+      <span style="display:inline-flex;gap:4px;"><button type="button" class="undo-btn" id="undo-btn" onclick="undoLastAction()" disabled>↩️ 元に戻す</button><button type="button" class="undo-btn" id="redo-btn" onclick="redoLastAction()" disabled>↪️ やり直す</button><button type="button" class="undo-btn" id="new-top-btn" onclick="newBlankSheet()" title="今の入力を白紙に戻す">🆕 新規</button></span>
       <span id="autosave-status"></span>
     </div>
     <div class="edit-hide" style="display: flex; justify-content: space-between; align-items: center;">
@@ -835,19 +835,19 @@
   </div>
 </div>
 
-<script src="data.js?v=371"></script>
-<script src="app-core.js?v=371"></script>
-<script src="app-parts.js?v=371"></script>
-<script src="app-skills.js?v=371"></script>
-<script src="app-save.js?v=371"></script>
-<script src="app-dict.js?v=371"></script>
-<script src="app-image.js?v=371"></script>
-<script src="app-intro.js?v=371"></script>
-<script src="app-ccficon.js?v=371"></script>
-<script src="app-lineup.js?v=371"></script>
-<script src="app-look.js?v=371"></script>
-<script src="app-sheetprint.js?v=371"></script>
-<script src="app-share.js?v=371"></script>
-<script src="app-main.js?v=371"></script>
+<script src="data.js?v=372"></script>
+<script src="app-core.js?v=372"></script>
+<script src="app-parts.js?v=372"></script>
+<script src="app-skills.js?v=372"></script>
+<script src="app-save.js?v=372"></script>
+<script src="app-dict.js?v=372"></script>
+<script src="app-image.js?v=372"></script>
+<script src="app-intro.js?v=372"></script>
+<script src="app-ccficon.js?v=372"></script>
+<script src="app-lineup.js?v=372"></script>
+<script src="app-look.js?v=372"></script>
+<script src="app-sheetprint.js?v=372"></script>
+<script src="app-share.js?v=372"></script>
+<script src="app-main.js?v=372"></script>
 </body>
 </html>
