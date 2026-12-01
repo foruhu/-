@@ -422,7 +422,8 @@ function saveData() {
   setWorkingId(id);
   refreshSaveSlotOptions(id);
   const usage = getStorageUsageRatio();
-  alert('ブラウザに保存しました' + (usage >= 0.8 ? `\n\n※保存領域の約${Math.round(usage * 100)}%を使っています。いっぱいになる前に、「全キャラをバックアップ」で書き出しておくのがおすすめです。` : ''));
+  if (usage >= 0.8) alert('ブラウザに保存しました' + `\n\n※保存領域の約${Math.round(usage * 100)}%を使っています。いっぱいになる前に、「全キャラをバックアップ」で書き出しておくのがおすすめです。`);
+  else showToast('✔ 「' + ((sheets[id] && sheets[id].name) || data.name || '(無名)') + '」をブラウザに保存しました');
 }
 
 function loadData() {
@@ -457,7 +458,7 @@ function deleteSelectedSave() {
     delete sheets[id];
     setSavedSheets(sheets);
     refreshSaveSlotOptions('');
-    alert('下書きを削除しました');
+    showToast('✔ 下書きを削除しました');
     return;
   }
 
@@ -466,7 +467,7 @@ function deleteSelectedSave() {
   if (!setSavedSheets(sheets)) return;
   if (workingId === id) { setWorkingId(''); pendingImages = entryImages(entry); } // 画面に残っている内容を新規保存したとき、画像も付くようにする
   refreshSaveSlotOptions('');
-  alert(`「${entry.name}」を削除しました。\n「削除したキャラを復元」ボタンから復元できます。`);
+  showToast(`✔ 「${entry.name}」を削除しました（「削除したキャラを復元」で戻せます）`);
 }
 
 // ==========================================================

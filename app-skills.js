@@ -168,7 +168,7 @@ function renderOverList(partItems) {
     const byLabel = {};
     items.forEach(it => { (byLabel[it.label] = byLabel[it.label] || []).push(it.name); });
     box.style.display = '';
-    box.innerHTML = `<b style="color:#ff6666;">⚠ 上限を超えているマニューバ(${items.length}件)</b><br>` + Object.keys(byLabel).map(l => `${escapeHtml(l)}：${byLabel[l].map(n => `【${escapeHtml(n)}】`).join('')}`).join('<br>') + `<br><span style="color:#aaa;font-size:.85em;">寵愛点で取ったものは使い道に名前を書く、シナリオ中に獲得したものは「獲得」を押すと、上限に数えます。</span>`;
+    box.innerHTML = `<b style="color:#ff6666;font-size:1.05em;">⚠ 上限を超えているマニューバ(${items.length}件)</b><br>` + Object.keys(byLabel).map(l => `${escapeHtml(l)}：${byLabel[l].map(n => `【${escapeHtml(n)}】`).join('')}`).join('<br>') + `<br><span style="color:#e8b8b8;font-size:.88em;">上のものは、減らしてください。寵愛点で取ったものなら使い道に名前を書く、シナリオ中に獲得したものなら「獲得」を押すと、上限に数えます。</span>`;
   } catch (e) { box.innerHTML = ''; }
 }
 

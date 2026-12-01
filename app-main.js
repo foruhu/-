@@ -434,6 +434,7 @@ function maybeShowWelcome() {
     const hasSaved = Object.keys(getSavedSheets()).some(i => i !== 'autosave_draft');
     if (hasSaved) { try { localStorage.setItem('necro_welcome_seen', '1'); } catch (e) {} return; }
     welcomeShown = true;
+    try { localStorage.setItem('necro_welcome_seen', '1'); } catch (e) {} // 閉じずに開き直しても、毎回は出さない（一度見せたら「見た」ことにする）
     const ov = document.createElement('div');
     ov.id = 'welcome-overlay';
     ov.setAttribute('role', 'dialog');
