@@ -530,6 +530,7 @@ async function shrinkShareThumb(src) {
 async function exportShareURL() {
   const mode = await confirmIssueShare(false);
   if (!mode) return;
+  if (mode === 'toview') { try { return await exportViewURL(); } catch (e) { alert('閲覧用URLを作れませんでした: ' + (e && e.message ? e.message : e)); return; } }
   const data = getFullData();
   let encodedPlain = null;   // 立ち絵を入れたときの、立ち絵なしの版(保存できず長いURLに切り替えるときに使う)
   if (window._shareAllowLineup && typeof lineupBuildPortrait === 'function') {
@@ -1485,6 +1486,7 @@ function confirmIssueShare(isView) {
     const box = document.createElement('div');
     box.style.cssText = 'background:#fff;color:#222;max-width:420px;width:100%;border-radius:10px;padding:16px;font-size:.86rem;line-height:1.6;max-height:90vh;overflow:auto;';
     box.innerHTML = `<div style="font-weight:bold;font-size:.95rem;margin-bottom:6px;">${kind}URLの作り方を選んでください</div>
+      ${isView ? '' : '<div style="margin:0 0 10px;padding:8px;border:1px solid #2e6a8a;border-radius:8px;background:#eef7fd;font-size:.8rem;"><b>見せるだけなら、「閲覧用URL」が向いています。</b><br>この「編集できる共有URL」は、受け取った人が自分のブラウザに保存して使えるものです。<button type="button" data-k="toview" style="display:block;width:100%;margin-top:6px;padding:8px;border:1px solid #2e6a8a;border-radius:8px;background:#fff;color:#1c5a7a;font-weight:bold;">👀 閲覧用URLを作る(見せるだけ)</button></div>'}
       <div style="margin-bottom:10px;">どちらも、URLを知っている人は誰でもキャラクターを読み込めます。<br><span style="font-size:.78rem;color:#666;">サーバーが止まっていて保存できないときは、「サーバーに保存しない（長いURL）」を選んでください。</span></div>
       <div style="margin:0 0 10px;padding:8px;border:1px solid #ccd;border-radius:8px;background:#f6f8ff;font-size:.78rem;">
         <b>このURLに入るもの</b>
