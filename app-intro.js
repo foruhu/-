@@ -1123,7 +1123,11 @@ function introSnapshot(withTpl) {
     if (introState.bgImg) { introState._bgKeep = introState._bgKeep || {}; if (!introState.bgImg._tok) introState.bgImg._tok = 'b' + (++introState.seq) + '_' + Date.now(); tok = introState.bgImg._tok; introState._bgKeep[tok] = introState.bgImg; }
     tpl = { layout: introState.layout, bg: introState.bg, dim: introState.dim, show: Object.assign({}, introState.show), showCap: !!introState.showCap, bgTok: tok };
   }
-  return JSON.stringify({ tpl, fscale: introState.fscale, faces: introState.faces.map(f => ({ key: f.key, pos: f.pos || null, crop: f.crop, cap: f.cap || '' })) });
+  const I = introState;
+  const g = { layout: I.layout, bg: I.bg, dim: I.dim, show: Object.assign({}, I.show), showCap: !!I.showCap, ps: I.ps, px: I.px, py: I.py, flip: !!I.flip, pAuto: I.pAuto, bFit: I.bFit,
+    bk: I.bk ? Object.assign({}, I.bk) : null, txts: JSON.parse(JSON.stringify(I.txts || [])), anchors: JSON.parse(JSON.stringify(I.anchors || {})),
+    plName: I.plName || '', plId: I.plId || '', scenario: I.scenario || '', selfIntro: I.selfIntro || '', showTitle: I.showTitle };
+  return JSON.stringify({ tpl, g, fscale: introState.fscale, faces: introState.faces.map(f => ({ key: f.key, pos: f.pos || null, crop: f.crop, cap: f.cap || '' })) });
 }
 function introPushUndo(withTpl) {
   if (!introState) return;
@@ -1141,10 +1145,40 @@ function introUndoGesture() {
 function introUpdateUndoBtn() {
   const b = document.getElementById('intro-f-undo');
   if (b && introState) b.disabled = !introState.undo.length;
+  const t = document.getElementById('intro-undo-top');
+  if (t && introState) t.disabled = !introState.undo.length;
 }
 function introUndo() {
   if (!introState || !introState.undo.length) return;
-  let o; try { o = JSON.parse(introState.undo.pop()); } catch (e) { return; }
+  let o;
+  const strip = j => { try { const x = JSON.parse(j); delete x.tpl; return JSON.stringify(x); } catch (e) { return j; } };
+  const curSn = strip(introSnapshot(false));
+  // いまと同じ内容の記録は飛ばして、実際に変わる所まで戻す
+  while (introState.undo.length) {
+    const raw = introState.undo.pop();
+    try { o = JSON.parse(raw); } catch (e) { o = null; continue; }
+    if (strip(raw) !== curSn || !introState.undo.length) break;
+  }
+  if (!o) { introUpdateUndoBtn(); return; }
+  if (o.g && typeof o.g === 'object') {           // 立ち絵の大きさ・位置、文字、型、背景、名前などを戻す
+    const g = o.g, I = introState;
+    if (INTRO_LAYOUTS[g.layout]) I.layout = g.layout;
+    if (INTRO_BGS.some(b => b.id === g.bg)) I.bg = g.bg;
+    if (typeof g.dim === 'number') I.dim = g.dim;
+    if (g.show && typeof g.show === 'object') I.show = Object.assign({}, I.show, g.show);
+    I.showCap = !!g.showCap;
+    ['ps', 'px', 'py'].forEach(k => { if (typeof g[k] === 'number') I[k] = g[k]; });
+    I.flip = !!g.flip; I.pAuto = g.pAuto; I.bFit = g.bFit;
+    if (g.bk) I.bk = Object.assign({}, g.bk);
+    if (Array.isArray(g.txts)) I.txts = introTxtClean(g.txts);
+    if (g.anchors && typeof g.anchors === 'object') I.anchors = g.anchors;
+    ['plName', 'plId', 'scenario', 'selfIntro'].forEach(k => { if (typeof g[k] === 'string') I[k] = g[k]; });
+    if (g.showTitle !== undefined) I.showTitle = g.showTitle;
+    try { introTxtRefresh(); introApplyToControls(); introSavePrefs(); introSaveCharSettings(); } catch (e) { /* 画面の部品が戻せなくても、描き直しは続ける */ }
+    const ov = document.getElementById('intro-overlay');
+    if (ov) { ['#intro-plname:plName', '#intro-plid:plId', '#intro-scenario:scenario', '#intro-self:selfIntro'].forEach(p => { const [sel, k] = p.split(':'); const e = ov.querySelector(sel); if (e) e.value = I[k] || ''; });
+      const tc = ov.querySelector('#intro-title'); if (tc) tc.checked = I.showTitle !== false; }
+  }
   introState.fscale = o.fscale || 1;
   if (o.tpl && typeof o.tpl === 'object') {       // テンプレを使う前の状態に戻す
     const t = o.tpl;
@@ -1665,9 +1699,11 @@ function openIntroImage() {
   const smpf = introSamplesUsable() ? INTRO_SAMPLES.map((m, i) => fBtn('fs' + i, '見本：' + m.name, 'samples/' + m.file + '_s.webp')).join('') : '';
   ov.innerHTML = `<div style="max-width:560px;margin:0 auto;background:#18181c;border:1.5px solid #8b0000;border-radius:10px;color:#eee;min-height:100%;box-sizing:border-box;">
     <div style="position:sticky;top:0;z-index:2;background:#18181c;padding:10px 12px 6px;border-radius:10px 10px 0 0;">
-      <div style="color:#f0a0a0;font-weight:bold;margin-bottom:6px;display:flex;align-items:center;gap:8px;">🌟 紹介画像 <button type="button" class="sec" id="intro-big" style="margin-left:auto;padding:3px 10px;font-size:.8rem;">🔍 大きく見る</button></div>
+      <div style="color:#f0a0a0;font-weight:bold;margin-bottom:6px;display:flex;align-items:center;gap:8px;">🌟 紹介画像 <button type="button" class="sec" id="intro-undo-top" disabled title="ひとつ前に戻す" style="margin-left:auto;padding:3px 8px;font-size:.8rem;">↶ 戻す</button><button type="button" class="sec" id="intro-big" style="padding:3px 8px;font-size:.8rem;">🔍 拡大</button><button type="button" id="intro-save-top" style="padding:3px 10px;font-size:.8rem;">💾 保存</button></div>
       <canvas id="intro-canvas" width="1080" height="1350" style="max-width:100%;max-height:40vh;display:block;margin:0 auto;border:1px solid #444;border-radius:6px;background:#000;"></canvas>
+      <div style="font-size:.68rem;color:#999;text-align:center;margin-top:3px;">プレビューをタップすると、大きく確認できます</div>
       <div id="intro-status" style="display:none;font-size:.78rem;margin-top:6px;line-height:1.5;"></div>
+      <div id="intro-tabs" role="tablist" style="display:none;gap:4px;margin-top:6px;flex-wrap:wrap;"></div>
     </div>
     <div style="padding:0 12px 14px;">
       <div style="${h}">型</div>
@@ -1790,6 +1826,8 @@ function openIntroImage() {
       <div style="margin-top:8px;text-align:right;"><button type="button" class="sec" id="intro-zip">縦長・横長・人体図を、まとめて保存（ZIP）</button></div>
     </div></div>`;
   document.body.appendChild(ov); lockOverlayForKeyboard(ov);
+  try { introBuildLayoutPicker(ov); } catch (e) { /* 絵のボタンが作れなくても、ラジオボタンで選べる */ }
+  try { introBuildTabs(ov); } catch (e) { introUnTab(ov); /* タブに分けられなくても、これまで通り1枚の画面で使える */ }
   introWire(ov, saved);
   introSyncControls();
   introRestoreFaces(saved);
@@ -1810,6 +1848,88 @@ function openIntroImage() {
   else if (saved.length) introUsePortraitSrc(saved[0], 'u0');
   else if (introSamplesUsable()) introUsePortraitSrc('samples/' + INTRO_SAMPLES[0].file + '.webp', 's0');
   else introRender();
+}
+
+
+// ---------- 型を、形の分かる絵のボタンで選ぶ ----------
+function introBuildLayoutPicker(ov) {
+  const first = ov.querySelector('input[name="intro-layout"]');
+  if (!first) return;
+  const radios = Array.from(ov.querySelectorAll('input[name="intro-layout"]'));
+  const svg = {
+    v: '<svg viewBox="0 0 40 50" width="40" height="50"><rect x="1" y="1" width="38" height="48" rx="3" fill="#2a2a33" stroke="#888"/><circle cx="20" cy="12" r="4" fill="#bbb"/><rect x="14" y="17" width="12" height="14" fill="#bbb"/><rect x="5" y="34" width="30" height="12" rx="2" fill="#8b2a35"/></svg>',
+    h: '<svg viewBox="0 0 60 34" width="60" height="34"><rect x="1" y="1" width="58" height="32" rx="3" fill="#2a2a33" stroke="#888"/><circle cx="16" cy="10" r="4" fill="#bbb"/><rect x="10" y="15" width="12" height="14" fill="#bbb"/><rect x="30" y="6" width="26" height="22" rx="2" fill="#8b2a35"/></svg>',
+    b: '<svg viewBox="0 0 40 56" width="40" height="56"><rect x="1" y="1" width="38" height="54" rx="3" fill="#2a2a33" stroke="#888"/><circle cx="20" cy="15" r="4" fill="#bbb"/><rect x="15" y="20" width="10" height="16" fill="#bbb"/><rect x="3" y="6" width="9" height="7" fill="#8b2a35"/><rect x="28" y="20" width="9" height="7" fill="#8b2a35"/><rect x="3" y="30" width="9" height="7" fill="#8b2a35"/><rect x="28" y="42" width="9" height="7" fill="#8b2a35"/><path d="M12 9L17 13M28 23L25 25M12 33L15 30M28 45L23 38" stroke="#d23a3a" fill="none"/></svg>'
+  };
+  const nm = { v: '縦長', h: '横長', b: '人体図' }, sz = { v: '1080×1350', h: '1600×900', b: '1080×1620' };
+  const row = document.createElement('div');
+  row.id = 'intro-lay-picker'; row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;';
+  Object.keys(INTRO_LAYOUTS).forEach(k => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'intro-lay-btn'; b.dataset.v = k;
+    b.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:3px;min-width:104px;padding:8px 6px;border:2px solid #555;border-radius:10px;background:#22222a;color:#ddd;font-size:.78rem;cursor:pointer;';
+    b.innerHTML = (svg[k] || '') + `<b>${nm[k] || k}</b><small style="color:#999;font-size:.62rem;">${sz[k] || ''}</small>`;
+    b.onclick = () => { const r = radios.find(x => x.value === k); if (!r) return; r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); };
+    row.appendChild(b);
+  });
+  const lab0 = first.closest('label');
+  lab0.parentNode.insertBefore(row, lab0);
+  radios.forEach(r => { const l = r.closest('label'); if (l) l.style.display = 'none'; });
+  const note = document.createElement('div');
+  note.style.cssText = 'font-size:.72rem;color:#999;margin-top:4px;line-height:1.5;';
+  note.textContent = '人体図：頭・腕・胴・脚の札を、赤い糸で結んで並べます';
+  row.after(note);
+}
+
+// ---------- 項目を、タブに分ける(型と背景／立ち絵／文字／表情差分／載せる項目) ----------
+function introUnTab(ov) {
+  const bar = ov.querySelector('#intro-tabs'); if (bar) bar.style.display = 'none';
+  ov.querySelectorAll('.intro-pane').forEach(p => { p.style.display = ''; });
+}
+function introBuildTabs(ov) {
+  const body = ov.querySelector('#intro-pos') && ov.querySelector('#intro-pos').closest('div[style*="padding:0 12px 14px"]');
+  const bar = ov.querySelector('#intro-tabs');
+  if (!body || !bar) throw new Error('no body');
+  const kids = Array.from(body.children);
+  const byText = (pre, from) => { for (let i = from || 0; i < kids.length; i++) if (kids[i].textContent.trim().startsWith(pre) && kids[i].children.length === 0) return i; return -1; };
+  const iPL = byText('PLの名前・ID'), iBg = byText('背景', 0), iPort = byText('立ち絵', 0), iShow = byText('載せる項目');
+  const iF = kids.findIndex(k => k.id === 'intro-fsec');
+  const iHq = kids.findIndex(k => k.querySelector && k.querySelector('#intro-hq'));
+  const iFoot = kids.findIndex(k => k.querySelector && k.querySelector('#intro-save'));
+  const iSelf = kids.findIndex(k => k.id === 'intro-self');
+  if ([iPL, iBg, iPort, iShow, iF, iHq, iFoot, iSelf].some(i => i < 0) || !(iPL < iSelf && iSelf < iBg && iBg < iPort && iPort < iF && iF < iShow && iShow < iHq && iHq < iFoot)) throw new Error('layout changed');
+  const mk = id => { const d = document.createElement('div'); d.className = 'intro-pane'; d.id = 'intro-pane-' + id; return d; };
+  const panes = { base: mk('base'), port: mk('port'), text: mk('text'), face: mk('face'), show: mk('show') };
+  const slice = (a, b) => kids.slice(a, b);
+  slice(0, iPL).concat(slice(iBg, iPort)).forEach(k => panes.base.appendChild(k));
+  slice(iPort, iF).forEach(k => panes.port.appendChild(k));
+  slice(iPL, iSelf + 1).forEach(k => panes.text.appendChild(k));
+  const txtBox = panes.port.querySelector('#intro-txt-box'); if (txtBox) panes.text.appendChild(txtBox);
+  panes.face.appendChild(kids[iF]); kids[iF].open = true;
+  slice(iShow, iHq + 1).forEach(k => panes.show.appendChild(k));
+  const foot = kids[iFoot], foot2 = kids[iFoot + 1] || null;
+  const anchor = foot;
+  [panes.base, panes.port, panes.text, panes.face, panes.show].forEach(p => body.insertBefore(p, anchor));
+  const tabs = [['base', '型・背景'], ['port', '立ち絵'], ['text', '文字'], ['face', '表情差分'], ['show', '載せる項目']];
+  let cur = 'base';
+  try { const sv = localStorage.getItem('necro_intro_tab'); if (sv && panes[sv]) cur = sv; } catch (e) {}
+  const show = id => {
+    cur = id;
+    Object.keys(panes).forEach(k => { panes[k].style.display = k === id ? '' : 'none'; });
+    bar.querySelectorAll('button').forEach(b => { const on = b.dataset.t === id; b.style.background = on ? '#7a2b35' : '#2a2a33'; b.style.color = on ? '#fff' : '#ccc'; b.style.borderColor = on ? '#ff6b6b' : '#555'; b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    try { localStorage.setItem('necro_intro_tab', id); } catch (e) {}
+  };
+  bar.innerHTML = '';
+  tabs.forEach(([id, label]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.t = id; b.setAttribute('role', 'tab'); b.textContent = label;
+    b.style.cssText = 'flex:1 1 auto;padding:7px 8px;border:1px solid #555;border-radius:8px;font-size:.76rem;white-space:nowrap;cursor:pointer;';
+    b.onclick = () => { show(id); const sc = ov; if (sc) sc.scrollTop = 0; };
+    bar.appendChild(b);
+  });
+  bar.style.display = 'flex';
+  show(cur);
+  window.introShowTab = show;
 }
 
 function introSyncControls() {
@@ -1836,6 +1956,7 @@ function introSyncControls() {
     });
   }
   ov.querySelectorAll('.intro-fc').forEach(b => { b.style.borderColor = introActiveKeys(false).includes(b.dataset.key) ? '#ffd54a' : (introState.faces.some(f => f.key === b.dataset.key) ? '#fff' : '#555'); });
+  ov.querySelectorAll('.intro-lay-btn').forEach(b => { const on = b.dataset.v === introState.layout; b.style.borderColor = on ? '#ff6b6b' : '#555'; b.style.background = on ? '#3a2328' : '#22222a'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   introSyncFaceSliders();
   ov.querySelector('#intro-fs-v').textContent = Math.round(introState.fscale * 100) + '%';
   const sf = introState.faces.find(q => q.key === introState.sel);
@@ -1866,6 +1987,13 @@ function introWire(ov, saved) {
   const q = s => ov.querySelector(s);
   ov.addEventListener('click', e => { if (e.target === ov) introCloseDialog(); });
   q('#intro-cancel').onclick = introCloseDialog;
+  { const st1 = q('#intro-save-top'); if (st1) st1.onclick = () => q('#intro-save').click();
+    const ut = q('#intro-undo-top'); if (ut) ut.onclick = () => { if (!introState || !introState.undo.length) { introSetStatus('戻せる操作がありません', true); return; } introUndo(); };
+    // どこかを動かす前に、いまの状態を覚えておく(スライダーを動かし続ける間は1回分にまとめる)
+    const UNDO_SKIP = '#intro-save,#intro-save-top,#intro-zip,#intro-cancel,#intro-bigview,#intro-big,#intro-undo-top,#intro-f-undo,#intro-tpl-undo,#intro-tpl-use,#intro-tabs button,.intro-th,.intro-fc,#intro-p-file,#intro-bg-file,#intro-f-file';
+    const UNDO_ON = 'input,select,textarea,.intro-sw,#intro-p-none,#intro-pos-reset,#intro-bg-clear,#intro-txt-add,.intro-txt-del,#intro-anc-reset,.intro-lay-btn';
+    const pre = e => { try { const t = e.target; if (!introState || !t.closest || t.closest(UNDO_SKIP) || !t.closest(UNDO_ON)) return; if (t.type === 'file' || t.id === 'intro-fmulti') return; introUndoGesture(); } catch (er) { /* 記録できなくても、操作は続ける */ } };
+    ov.addEventListener('pointerdown', pre, true); ov.addEventListener('input', pre, true); ov.addEventListener('change', pre, true); }
   q('#intro-self').addEventListener('click', e => { const st = introState, ta = e.currentTarget; introEditText('自己紹介（300字まで）', st.selfIntro, 300, true, v => { if (introState !== st) return; st.selfIntro = v; ta.value = v; introSaveCharSettings(); introRenderSoon(); }); });
   q('#intro-title').addEventListener('change', e => { introState.showTitle = !!e.target.checked; introSavePrefs(); introRenderSoon(); });
   [['#intro-plname', 'plName', 'PLの名前（20字まで。空なら載せません）', 20], ['#intro-plid', 'plId', 'PLのID（30字まで。空なら載せません）', 30]].forEach(([sel, key, ttl, max]) => {
@@ -1993,7 +2121,7 @@ function introWire(ov, saved) {
     const cv = q('#intro-canvas'), big = cv.dataset.big !== '1';
     cv.dataset.big = big ? '1' : '0';
     cv.style.maxHeight = big ? '68vh' : '40vh';
-    q('#intro-big').textContent = big ? '🔍 小さく戻す' : '🔍 大きく見る';
+    q('#intro-big').textContent = big ? '🔍 縮小' : '🔍 拡大';
   };
   q('#intro-fs').addEventListener('input', e => { introUndoGesture(); introState.fscale = Number(e.target.value) / 100; introSyncControls(); introRenderSoon(); });
   q('#intro-f-icons').onclick = () => introSaveFaceIcons();
@@ -2017,13 +2145,13 @@ function introWire(ov, saved) {
   (() => {
     const cv = q('#intro-canvas');
     cv.style.touchAction = 'none';
-    let drag = null;
+    let drag = null, tapStart = null;
     const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
     const hit = (x, y) => { const rs = (introState.faceRects || []); for (let i = rs.length - 1; i >= 0; i--) { const r = rs[i]; if (x >= r.x && x <= r.x + r.sz && y >= r.y && y <= r.y + r.sz) return r; } return null; };
     cv.addEventListener('pointerdown', e => {
       if (!introState) return;
       const [x, y] = pt(e), r = hit(x, y);
-      if (!r) return;
+      if (!r) { tapStart = { x: e.clientX, y: e.clientY }; return; }
       drag = { key: r.key, dx: x - r.x, dy: y - r.y };
       introUndoGesture();
       introTouchFace(r.key, true);
@@ -2039,7 +2167,13 @@ function introWire(ov, saved) {
       introRenderSoon();
     });
     const end = () => { drag = null; cv.style.cursor = ''; };
-    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    cv.addEventListener('pointerup', e => {
+      const t0 = tapStart; tapStart = null;
+      // 札ではない所をタップしたら、大きく確認する(指でなぞっただけのときは開かない)
+      if (t0 && !drag && Math.hypot(e.clientX - t0.x, e.clientY - t0.y) < 8) { try { introBigView(); } catch (er) { introSetStatus('大きく表示できませんでした', true); } }
+      end();
+    });
+    cv.addEventListener('pointercancel', () => { tapStart = null; end(); });
   })();
   ov.querySelectorAll('.intro-show').forEach(c => c.addEventListener('change', () => { introState.show[c.dataset.k] = !!c.checked; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
   q('#intro-hq').addEventListener('change', e => { introState.hq = !!e.target.checked; introSavePrefs(); });

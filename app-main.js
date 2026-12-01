@@ -205,8 +205,7 @@ function applyFontSize(size) {
   root.classList.remove('fs-small', 'fs-large');
   if (size === 'small') root.classList.add('fs-small');
   if (size === 'large') root.classList.add('fs-large');
-  const b = document.getElementById('fs-btn');
-  if (b) b.textContent = '文字：' + FONT_SIZE_LABEL[size];
+  if (typeof refreshLookPanel === 'function') refreshLookPanel();
   if (typeof autoResizeAllMemoTextareas === 'function') setTimeout(autoResizeAllMemoTextareas, 50);
 }
 function cycleFontSize() {
@@ -516,13 +515,15 @@ function initFabDim() {
 }
 document.addEventListener('DOMContentLoaded', initFabDim);
 
-// スマホ：文字・表・配色のボタンを、「⚙ 表示設定」で開閉する
+// 「⚙ 表示設定」パネルを開閉する（スマホ・パソコン共通）
 function toggleLookTools() {
   try {
-    const bar = document.querySelector('.bar-tools');
+    if (typeof buildLookPanel === 'function') buildLookPanel();
+    const p = document.getElementById('look-panel');
     const btn = document.getElementById('look-toggle');
-    if (!bar) return;
-    const open = bar.classList.toggle('look-open');
-    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-  } catch (e) { /* 開閉できなくても、他の操作には影響しない */ }
+    if (!p) return;
+    p.hidden = !p.hidden;
+    if (btn) btn.setAttribute('aria-expanded', p.hidden ? 'false' : 'true');
+    if (!p.hidden && typeof refreshLookPanel === 'function') { refreshLookPanel(); positionLookPanel(); }
+  } catch (e) { /* 開けなくても、他の操作には影響しない */ }
 }
