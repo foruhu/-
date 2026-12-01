@@ -527,3 +527,33 @@ function toggleLookTools() {
     if (!p.hidden && typeof refreshLookPanel === 'function') { refreshLookPanel(); positionLookPanel(); }
   } catch (e) { /* 開けなくても、他の操作には影響しない */ }
 }
+
+// 使い方の画像を、画面いっぱいに大きく見る(前へ・次へ・閉じる。Escでも閉じる)
+const HOWTO_IMGS = [['howto/howto_1.webp?v=1', '紹介画像を作る'], ['howto/howto_2.webp?v=1', '人体図にする'], ['howto/howto_3.webp?v=1', '文字・自己紹介を足す'], ['howto/howto_4.webp?v=1', '立ち絵を並べる'], ['howto/howto_5.webp?v=1', 'アイコンを作る']];
+function openHowtoImg(i) {
+  try {
+    if (document.getElementById('howto-ov')) return;
+    let cur = Math.max(0, Math.min(HOWTO_IMGS.length - 1, Number(i) || 0));
+    const ov = document.createElement('div');
+    ov.id = 'howto-ov';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10010;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px;box-sizing:border-box;';
+    ov.innerHTML = '<img id="howto-img" alt="" style="max-width:100%;max-height:78vh;object-fit:contain;border-radius:6px;"><div id="howto-msg" style="color:#f99;font-size:.85rem;display:none;">画像を読み込めませんでした</div><div style="display:flex;gap:8px;align-items:center;color:#ddd;font-size:.85rem;"><button type="button" id="howto-prev" class="sec">◀ 前へ</button><span id="howto-cap"></span><button type="button" id="howto-next" class="sec">次へ ▶</button><button type="button" id="howto-x" class="sec">閉じる</button></div>';
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'ArrowLeft') show(cur - 1); else if (e.key === 'ArrowRight') show(cur + 1); };
+    const show = n => {
+      cur = (n + HOWTO_IMGS.length) % HOWTO_IMGS.length;
+      const img = ov.querySelector('#howto-img'), msg = ov.querySelector('#howto-msg');
+      msg.style.display = 'none'; img.style.display = '';
+      img.onerror = () => { img.style.display = 'none'; msg.style.display = ''; };
+      img.src = HOWTO_IMGS[cur][0]; img.alt = '使い方：' + HOWTO_IMGS[cur][1];
+      ov.querySelector('#howto-cap').textContent = HOWTO_IMGS[cur][1] + '（' + (cur + 1) + '/' + HOWTO_IMGS.length + '）';
+    };
+    ov.addEventListener('click', e => { if (e.target === ov) close(); });
+    document.body.appendChild(ov);
+    ov.querySelector('#howto-prev').onclick = () => show(cur - 1);
+    ov.querySelector('#howto-next').onclick = () => show(cur + 1);
+    ov.querySelector('#howto-x').onclick = close;
+    document.addEventListener('keydown', onKey, true);
+    show(cur);
+  } catch (e) { /* 開けなくても、使い方の文章は読める */ }
+}
