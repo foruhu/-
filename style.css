@@ -450,11 +450,13 @@ body.view-locked .corner-btn, body.view-locked .edit-only, body.view-locked #vie
 .mad-pt input.mad-input { width: 2.6em !important; min-width: 0; flex: none; text-align: center; padding: 4px 1px; }
 @media (pointer: coarse) { body:not(.view-mode) .mad-pt input.mad-input { font-size: 16px !important; } }
 
-.share-row { display:flex; gap:8px; align-items:center; justify-content:space-between; padding:6px 4px; border-bottom:1px solid #333; }
+.share-row { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; justify-content:space-between; padding:6px 4px; border-bottom:1px solid #333; }
 .share-info { display:flex; flex-direction:column; min-width:0; }
 .share-info b { font-size:.86rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .share-info span { font-size:.7rem; color:#999; }
 .share-btns { display:flex; gap:6px; flex:none; }
+.share-url { flex:1 1 100%; box-sizing:border-box; min-width:0; width:100%; font-size:.72rem; line-height:1.35; padding:4px 6px; color:#bbb; background:#15151a; border:1px solid #444; border-radius:6px; resize:none; word-break:break-all; overflow:hidden; }
+@media (pointer: coarse) { .share-url { font-size:16px; height:5.4em; } }
 .share-btns button { padding:4px 8px; font-size:.74rem; white-space:nowrap; }
 
 /* 固定バーの行動値・損傷は、表示画面だけに出す（編集画面では隠す） */

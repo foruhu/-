@@ -378,7 +378,8 @@ async function decodeShareString(encoded) {
 
 // 長いURLやコードを、手でコピーできる画面に出す。iPhoneでは、時間のかかる処理のあとに自動コピーできないことがあるため、
 // 画面の「コピー」ボタン(押した操作の中でコピーする)と、「共有する」ボタンを付ける。文字は、全部選べる欄に出す
-function showCopyDialog(message, text) {
+function showCopyDialog(message, text, opts) {
+  opts = opts || {};
   const old = document.getElementById('copy-dialog'); if (old) old.remove();
   const ov = document.createElement('div');
   ov.id = 'copy-dialog';
@@ -391,6 +392,7 @@ function showCopyDialog(message, text) {
     <div id="copy-dialog-msg" style="font-size:.78rem;min-height:1.2em;margin-bottom:6px;"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
       ${navigator.share ? '<button type="button" id="copy-dialog-share">共有する</button>' : ''}
+      ${opts.openUrl ? '<button type="button" id="copy-dialog-open">開く</button>' : ''}
       <button type="button" id="copy-dialog-copy">コピー</button>
       <button type="button" id="copy-dialog-close">閉じる</button>
     </div>`;
@@ -412,8 +414,23 @@ function showCopyDialog(message, text) {
   };
   const sh = box.querySelector('#copy-dialog-share');
   if (sh) sh.onclick = async () => { try { await navigator.share({ text: ta.value }); } catch (e) { if (e && e.name !== 'AbortError') say('共有できませんでした。「コピー」を使ってください', true); } };
+  const op = box.querySelector('#copy-dialog-open');
+  if (op) op.onclick = () => { try { if (!window.open(opts.openUrl, '_blank', 'noopener')) say('開けませんでした。URLをコピーして、ブラウザに貼り付けてください', true); } catch (e) { say('開けませんでした。URLをコピーして、ブラウザに貼り付けてください', true); } };
+  if (opts.initialNote) say(opts.initialNote, !!opts.initialBad);
   box.querySelector('#copy-dialog-close').onclick = () => ov.remove();
   ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+}
+
+// 作った共有URLを、文字で見える形で出す（自動でコピーを試し、できてもできなくても、URLは画面に残す）
+async function presentShareURL(url, label) {
+  let copied = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(url); copied = true; } } catch (e) { copied = false; }
+  if (copied) showToast('✔ ' + label + 'をコピーしました');
+  showCopyDialog(label + 'を作りました。下の文字を、LINEなどに貼り付けて送れます：', url, {
+    openUrl: url,
+    initialNote: copied ? '✔ コピーしました（' + url.length + '文字）' : '自動コピーはできませんでした。「コピー」を押すか、文字を長押ししてコピーしてください',
+    initialBad: !copied
+  });
 }
 
 async function exportShareCode() {
@@ -561,28 +578,7 @@ async function exportShareURL() {
     }
   }
 
-  const shareTitle = (data.name || 'ドール') + ' のキャラクターシート';
-
-  const copyFallback = () => {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(url).then(() => {
-        alert(`共有URLをクリップボードにコピーしました。（${url.length}文字）\n\nLINEなどに貼り付けて送ると、相手がそのURLを開くだけで自動的にこのキャラクターが読み込まれます。`);
-      }).catch(() => {
-        showCopyDialog('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
-      });
-    } else {
-      showCopyDialog('以下のURLをコピーしてください：', url);
-    }
-  };
-
-  if (navigator.share) {
-    navigator.share({ title: shareTitle, url: url }).catch(() => {
-      // 共有シートをキャンセルした場合などはクリップボードコピーにフォールバック
-      copyFallback();
-    });
-  } else {
-    copyFallback();
-  }
+  await presentShareURL(url, '共有URL');
 }
 
 // キャラクターデータを「閲覧専用」で開けるURLを作成する。
@@ -640,27 +636,7 @@ async function exportViewURL() {
     }
   }
 
-  const shareTitle = (data.name || 'ドール') + ' のキャラクターシート（閲覧用）';
-
-  const copyFallback = () => {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(url).then(() => {
-        alert(`閲覧用URLをクリップボードにコピーしました。（${url.length}文字）\n\nこのURLを開くと、自動的に表示モード（編集不可）でこのキャラクターが表示されます。相手のブラウザには保存されません。`);
-      }).catch(() => {
-        showCopyDialog('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
-      });
-    } else {
-      showCopyDialog('以下のURLをコピーしてください：', url);
-    }
-  };
-
-  if (navigator.share) {
-    navigator.share({ title: shareTitle, url: url }).catch(() => {
-      copyFallback();
-    });
-  } else {
-    copyFallback();
-  }
+  await presentShareURL(url, '閲覧用URL');
 }
 
 // ページを開いた時にURLに共有データ（#tok=... または 従来形式の #share=.../#view=...）が含まれていれば自動で読み込む
@@ -1549,15 +1525,22 @@ function renderShareList() {
       <div class="share-info"><b>${escapeHtml(x.name)}</b><span>${x.viewOnly ? '閲覧用' : '編集可'}${x.lineup ? ' ・ 🧍立ち絵の許可つき' : ''} ・ ${ds}</span></div>
       <div class="share-btns">
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="copyShareURL(this.dataset.token)">コピー</button>
+        <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="openShareURL(this.dataset.token)">開く</button>
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="removeShareRecord(this.dataset.token)">控えを消す</button>
-      </div></div>`;
+      </div>
+      <textarea class="share-url" readonly rows="2" aria-label="共有URL" onfocus="this.select()" onclick="this.select()">${escapeHtml(shareUrlOf(x.token))}</textarea></div>`;
   }).join('');
 }
 
 function copyShareURL(token) {
   const url = shareUrlOf(token);
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => alert('URLをコピーしました')).catch(() => showCopyDialog('URLをコピーしてください：', url));
-  else showCopyDialog('URLをコピーしてください：', url);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => showToast('✔ URLをコピーしました')).catch(() => showCopyDialog('URLをコピーしてください：', url, { openUrl: url }));
+  else showCopyDialog('URLをコピーしてください：', url, { openUrl: url });
+}
+function openShareURL(token) {
+  const url = shareUrlOf(token);
+  try { if (!window.open(url, '_blank', 'noopener')) showCopyDialog('開けませんでした。URLをコピーして、ブラウザに貼り付けてください：', url); }
+  catch (e) { showCopyDialog('開けませんでした。URLをコピーして、ブラウザに貼り付けてください：', url); }
 }
 
 function removeShareRecord(token) {
