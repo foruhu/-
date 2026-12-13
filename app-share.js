@@ -387,7 +387,7 @@ function showCopyDialog(message, text, opts) {
   const box = document.createElement('div');
   box.style.cssText = 'background:#fff;color:#222;max-width:460px;width:100%;border-radius:10px;padding:14px;font-size:.86rem;line-height:1.6;max-height:90vh;overflow:auto;';
   box.innerHTML = `<div style="margin-bottom:6px;">${escapeHtml(message)}</div>
-    <textarea id="copy-dialog-ta" readonly rows="6" style="width:100%;box-sizing:border-box;font-size:.78rem;word-break:break-all;"></textarea>
+    <textarea id="copy-dialog-ta" readonly rows="6" style="width:100%;box-sizing:border-box;font-size:.78rem;word-break:break-all;background:#f4f4f4;color:#222;-webkit-text-fill-color:#222;border:1px solid #888;"></textarea>
     <div style="font-size:.74rem;color:#666;margin:2px 0 8px;">${String(text).length}文字</div>
     <div id="copy-dialog-msg" style="font-size:.78rem;min-height:1.2em;margin-bottom:6px;"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
