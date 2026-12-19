@@ -1529,9 +1529,24 @@ function renderShareList() {
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="copyShareURL(this.dataset.token)">コピー</button>
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="openShareURL(this.dataset.token)">開く</button>
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="removeShareRecord(this.dataset.token)">控えを消す</button>
+        <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="requestShareDeletion(this.dataset.token)">削除を申請</button>
       </div>
       <textarea class="share-url" readonly rows="2" aria-label="共有URL" onfocus="this.select()" onclick="this.select()">${escapeHtml(shareUrlOf(x.token))}</textarea></div>`;
   }).join('');
+}
+
+// 短いURL(サーバーに保存したもの)は、自分では消せない。消してほしいときの「申請文」を作る(マシュマロで管理人に送る)
+const SHARE_DELETE_REQUEST_URL = 'https://x.gd/2SJ9F';
+function requestShareDeletion(token) {
+  try {
+    const rec = getShares().find(x => x.token === token) || {};
+    const d = new Date(); const ds = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+    const text = ['【短いURLの削除申請】', 'ドール設計図館で作った、次の共有URLを、サーバーから削除してください。',
+      'URL: ' + shareUrlOf(token), '合言葉: ' + token, 'キャラ名: ' + (rec.name || '(不明)'), '種類: ' + (rec.viewOnly ? '閲覧用' : '編集できる共有URL'), '申請日: ' + ds].join('\n');
+    showCopyDialog('消してほしい短いURLの申請文です。「コピー」で写して、マシュマロ（「開く」で開きます）に貼り付けて送ってください。送るのは、消したいURLだけにしてください（合言葉が入っているため）。削除には、少し時間がかかることがあります。', text, { openUrl: SHARE_DELETE_REQUEST_URL });
+  } catch (e) {
+    showToast('申請文を作れませんでした。マシュマロに、消したいURLを直接書いて送ってください');
+  }
 }
 
 function copyShareURL(token) {

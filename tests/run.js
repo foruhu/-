@@ -183,6 +183,7 @@ const OVERLAYS = [
   ['ココフォリアコマ', 'exportCcfolia()', 'OVERLAY'],
   ['チャットパレット', 'exportChatPalette()', 'OVERLAY'],
   ['紹介画像', 'openIntroImage()', '#intro-overlay'],
+  ['画像の操作', "pendingImages.push('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');pendingImages.push('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');openImageActions(1)", 'OVERLAY'],
   ['表示設定', 'toggleLookTools()', '#look-panel'],
 ];
 for (const [label, call, sel] of OVERLAYS) {
@@ -200,6 +201,21 @@ test('色の点検が働く: 白地に白文字を見つける', async () => {
   await p.evaluate(() => { showCopyDialog('x', 'https://example.com/', {}); const t = document.getElementById('copy-dialog-ta'); t.style.background = '#fff'; t.style.color = '#fff'; t.style.webkitTextFillColor = '#fff'; });
   const issues = await contrastIssues(p, '#copy-dialog'); await p.close2();
   if (!issues.length) throw new Error('白地に白文字を見つけられない（点検が壊れている）');
+});
+
+for (const prof of ['phone', 'pc']) test(`共有URLの控え: 削除申請の文が作れる (${prof})`, async () => {
+  const p = await open(prof);
+  await p.evaluate(() => { recordShare('tokABC123', 'ヴィオラ', true, false); requestShareDeletion('tokABC123'); });
+  await p.waitForSelector('#copy-dialog-ta', { timeout: 3000 });
+  const v = await p.evaluate(() => document.getElementById('copy-dialog-ta').value);
+  if (!/削除申請/.test(v) || !/tokABC123/.test(v) || !/ヴィオラ/.test(v) || !/閲覧用/.test(v)) throw new Error('申請文の中身が足りない: ' + v.slice(0, 80));
+  const issues = await contrastIssues(p, '#copy-dialog'); if (issues.length) throw new Error('見えにくい: ' + issues.join(', '));
+  const has = await p.evaluate(() => [...document.querySelectorAll('#share-list button')].some(b => /削除を申請/.test(b.textContent)));
+  await p.evaluate(() => document.getElementById('copy-dialog').remove());
+  await p.evaluate(() => { const s = document.getElementById('export-share-section'); if (s && s.style.display === 'none') toggleExportShareSection(); });
+  const has2 = await p.evaluate(() => [...document.querySelectorAll('#share-list button')].some(b => /削除を申請/.test(b.textContent)));
+  const bad = p.errs.slice(); await p.close2(); if (bad.length) throw new Error(bad.join(' | '));
+  if (!has2 && !has) throw new Error('控え一覧に「削除を申請」ボタンがない');
 });
 
 test('更新履歴: サイトとREADMEで同じ文面', async () => {
