@@ -791,4 +791,6 @@ body.view-mode .parts-table tr.part-memo-row textarea { padding-top: 0; padding-
 .home-tag-row{margin:0 0 6px;max-width:100%}
 /* 明るい画面は全体を反転して作るので、札だけ元の色に戻す */
 html.theme-light .home-tag{filter:invert(1) hue-rotate(180deg)}
+/* 札の中の狐の絵は、札ごと元の色に戻しているので、画像用の反転を打ち消す */
+html.theme-light .home-tag img{filter:none}
 @media print{.home-tag-row{display:none!important}}
