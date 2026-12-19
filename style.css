@@ -783,12 +783,12 @@ body.view-mode .parts-table tr.part-memo-row textarea { padding-top: 0; padding-
   html:not(.parts-oneline) .parts-table tbody > tr:not(.part-memo-row):first-child { border-top: 0; }
 }
 
-/* ホームへ戻る札（狐狼の紋つき）。行き先は札の href を書き換える */
-.home-tag{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 11px 0 7px;border:1px solid #5a2a2a;border-radius:18px;color:#c9a0a0;background:transparent;font-size:13px;font-weight:700;line-height:1;text-decoration:none;white-space:nowrap;flex:none}
-.home-tag:hover{text-decoration:underline}
-.home-tag:focus-visible{outline:2px solid #c9a0a0;outline-offset:2px}
-.home-tag svg{width:18px;height:20px;flex:none}
+/* ホームへ戻る札（ドット絵の狐つき、狐狼魔導書のトップと同じ見た目）。行き先は札の href を書き換える */
+.home-tag{display:inline-flex;align-items:center;gap:6px;min-height:36px;box-sizing:border-box;padding:0 10px 0 6px;border:2px solid #4a5277;border-radius:0;box-shadow:inset 0 0 0 1px #0e1120;background:#10131f;color:#9db4ff;font-family:"DotGothic16",monospace;font-size:13px;font-weight:400;line-height:1;text-decoration:none;white-space:nowrap;flex:none}
+.home-tag:hover{color:#f3f1ea}
+.home-tag:focus-visible{outline:2px solid #9db4ff;outline-offset:2px}
+.home-tag img{display:block;width:20px;height:20px;flex:none;image-rendering:pixelated;image-rendering:crisp-edges}
 .home-tag-row{margin:0 0 6px;max-width:100%}
-/* 明るい画面は全体を反転して作るので、紋の色だけ元に戻す */
-html.theme-light .home-tag svg{filter:invert(1) hue-rotate(180deg)}
+/* 明るい画面は全体を反転して作るので、札だけ元の色に戻す */
+html.theme-light .home-tag{filter:invert(1) hue-rotate(180deg)}
 @media print{.home-tag-row{display:none!important}}
