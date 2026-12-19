@@ -1529,7 +1529,7 @@ function renderShareList() {
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="copyShareURL(this.dataset.token)">コピー</button>
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="openShareURL(this.dataset.token)">開く</button>
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="removeShareRecord(this.dataset.token)">控えを消す</button>
-        <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="requestShareDeletion(this.dataset.token)">削除を申請</button>
+        <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="deleteShareOnServer(this.dataset.token)">URLを削除</button>
       </div>
       <textarea class="share-url" readonly rows="2" aria-label="共有URL" onfocus="this.select()" onclick="this.select()">${escapeHtml(shareUrlOf(x.token))}</textarea></div>`;
   }).join('');
@@ -1564,6 +1564,40 @@ function removeShareRecord(token) {
   if (!confirm('この控えを一覧から消します。\n\n※URL自体は取り消されず、知っている人は開けるままです。')) return;
   setShares(getShares().filter(x => x.token !== token));
   renderShareList();
+}
+
+// 短い共有URLを、サーバー(Supabase)から削除する。合言葉が合うものだけ消える。
+// サーバー側の削除関数(delete_character_by_token)がまだ無い・通信できないときは、「削除を申請」の文に切り替える
+async function deleteShareOnServer(token) {
+  try {
+    const rec = getShares().find(x => x.token === token);
+    const nm = rec ? rec.name : '';
+    if (!confirm('「' + nm + '」の共有URLを、サーバーから削除します。\n\n・このURLを知っている人も、開けなくなります。\n・元に戻せません。\n・あなたのブラウザに保存したキャラは、消えません。\n\n削除しますか？')) return;
+    let res;
+    try {
+      res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/rpc/delete_character_by_token`, {
+        method: 'POST',
+        headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_token: token })
+      });
+    } catch (e) {
+      if (typeof showToast === 'function') showToast('⚠ 通信できませんでした。「削除を申請」の文に切り替えます');
+      return requestShareDeletion(token);
+    }
+    if (res.status === 404 || res.status === 400) {
+      // 削除用の関数が、まだサーバーに無い
+      if (typeof showToast === 'function') showToast('ℹ この機能はまだ使えません。「削除を申請」の文に切り替えます');
+      return requestShareDeletion(token);
+    }
+    if (!res.ok) throw new Error('削除に失敗しました（HTTP ' + res.status + '）');
+    let r = null; try { r = await res.json(); } catch (e) {}
+    const deleted = r === true || r === 1 || (Array.isArray(r) && r.length > 0 && r[0]);
+    setShares(getShares().filter(x => x.token !== token));
+    renderShareList();
+    if (typeof showToast === 'function') showToast(deleted ? '✔ 共有URLをサーバーから削除しました' : 'ℹ サーバーには、もうありませんでした（控えだけ消しました）');
+  } catch (err) {
+    alert('削除できませんでした。\n' + (err && err.message ? err.message : err) + '\n\n時間をおいて、もう一度お試しください。うまくいかないときは、マシュマロでご連絡ください。');
+  }
 }
 
 // 以前に作ったURLを、貼り付けて控えに加える

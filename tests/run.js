@@ -210,12 +210,39 @@ for (const prof of ['phone', 'pc']) test(`共有URLの控え: 削除申請の文
   const v = await p.evaluate(() => document.getElementById('copy-dialog-ta').value);
   if (!/削除申請/.test(v) || !/tokABC123/.test(v) || !/ヴィオラ/.test(v) || !/閲覧用/.test(v)) throw new Error('申請文の中身が足りない: ' + v.slice(0, 80));
   const issues = await contrastIssues(p, '#copy-dialog'); if (issues.length) throw new Error('見えにくい: ' + issues.join(', '));
-  const has = await p.evaluate(() => [...document.querySelectorAll('#share-list button')].some(b => /削除を申請/.test(b.textContent)));
+  const has = await p.evaluate(() => [...document.querySelectorAll('#share-list button')].some(b => /URLを削除/.test(b.textContent)));
   await p.evaluate(() => document.getElementById('copy-dialog').remove());
   await p.evaluate(() => { const s = document.getElementById('export-share-section'); if (s && s.style.display === 'none') toggleExportShareSection(); });
-  const has2 = await p.evaluate(() => [...document.querySelectorAll('#share-list button')].some(b => /削除を申請/.test(b.textContent)));
+  const has2 = await p.evaluate(() => [...document.querySelectorAll('#share-list button')].some(b => /URLを削除/.test(b.textContent)));
   const bad = p.errs.slice(); await p.close2(); if (bad.length) throw new Error(bad.join(' | '));
-  if (!has2 && !has) throw new Error('控え一覧に「削除を申請」ボタンがない');
+  if (!has2 && !has) throw new Error('控え一覧に「URLを削除」ボタンがない');
+});
+
+for (const prof of ['phone', 'pc']) test(`共有URLの削除: 成功・未対応・失敗 (${prof})`, async () => {
+  const p = await open(prof);
+  await p.evaluate(() => { window.confirm = () => true; window.__al = []; window.alert = m => window.__al.push(m); });
+  const run = async (mode) => {
+    await p.evaluate((mode) => {
+      recordShare('tokDEL' + mode, 'キャラ' + mode, true, false);
+      window.fetch = async (u) => {
+        if (mode === 'ok') return new Response('true', { status: 200 });
+        if (mode === 'gone') return new Response('false', { status: 200 });
+        if (mode === 'nofn') return new Response('{}', { status: 404 });
+        if (mode === 'net') throw new TypeError('fail');
+        return new Response('x', { status: 500 });
+      };
+    }, mode);
+    await p.evaluate((mode) => deleteShareOnServer('tokDEL' + mode), mode);
+    return p.evaluate((mode) => ({ rec: getShares().some(x => x.token === 'tokDEL' + mode), dlg: !!document.getElementById('copy-dialog'), al: window.__al.length }), mode);
+  };
+  const ok = await run('ok'); if (ok.rec || ok.dlg) throw new Error('成功時: 控えが残る/申請画面が出た');
+  const gone = await run('gone'); if (gone.rec) throw new Error('すでに無い時: 控えが残る');
+  const nofn = await run('nofn'); if (!nofn.rec || !nofn.dlg) throw new Error('未対応時: 申請画面に切り替わらない');
+  await p.evaluate(() => document.getElementById('copy-dialog').remove());
+  const net = await run('net'); if (!net.rec || !net.dlg) throw new Error('通信失敗時: 申請画面に切り替わらない');
+  await p.evaluate(() => document.getElementById('copy-dialog').remove());
+  const err = await run('err'); if (!err.rec || err.al < 1) throw new Error('サーバーエラー時: 控えが残り、案内が出るべき');
+  const bad = p.errs.slice(); await p.close2(); if (bad.length) throw new Error(bad.join(' | '));
 });
 
 test('更新履歴: サイトとREADMEで同じ文面', async () => {
