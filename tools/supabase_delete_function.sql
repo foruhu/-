@@ -1,7 +1,5 @@
 -- 短い共有URLを、合言葉で削除する関数（Supabase の SQL Editor で、1回だけ実行する）
--- ★ <テーブル名> と <列名> は、作る前に必ず確認して置き換える（このファイルのままでは動きません）
---   確認の仕方：  select pg_get_functiondef(p.oid) from pg_proc p where p.proname = 'get_character_by_token';
---   出てきた文章の中の「from ○○ where △△ = p_token」の ○○ がテーブル名、△△ が列名です。
+-- 確認済み：テーブルは public.characters、合言葉の列は token（get_character_by_token の中身から読み取り）
 
 create or replace function public.delete_character_by_token(p_token text)
 returns boolean
@@ -15,7 +13,7 @@ begin
   if p_token is null or length(p_token) < 8 then
     return false;            -- 短すぎる合言葉では、何も消さない
   end if;
-  delete from public.<テーブル名> where <列名> = p_token;
+  delete from public.characters where token = p_token;
   get diagnostics n = row_count;
   return n > 0;              -- 消せたら true、無ければ false
 end;
