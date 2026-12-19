@@ -536,8 +536,8 @@ a:hover { color: #cff; }
   .corner-switch { bottom: 44px !important; }
   #view-mode-toggle { bottom: 76px !important; }
   .fixed-readme { right: 8px !important; bottom: 10px !important; padding: 5px 11px !important; font-size: .72rem !important; }
-  /* いちばん下まで読んだとき、固定ボタンの下に内容が隠れないよう、余白をあける */
-  body { padding-bottom: 64px; }
+  /* いちばん下まで読んだとき、固定ボタン(左下に3つ積み重なる)の下に内容が隠れないよう、余白をあける */
+  body { padding-bottom: 130px; }
 }
 }
 

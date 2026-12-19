@@ -245,6 +245,21 @@ for (const prof of ['phone', 'pc']) test(`共有URLの削除: 成功・未対応
   const bad = p.errs.slice(); await p.close2(); if (bad.length) throw new Error(bad.join(' | '));
 });
 
+for (const [w, h] of [[320, 568], [375, 667], [390, 844], [667, 375]]) test(`スマホ: 下の固定ボタンが最後の文章に重ならない (${w}x${h})`, async () => {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(() => localStorage.setItem('necro_welcome_seen', '1'));
+  const p = await ctx.newPage(); await p.goto(BASE + '/index.html'); await p.waitForTimeout(500);
+  const r = await p.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const fixed = [...document.querySelectorAll('body *')].filter(e => { const s = getComputedStyle(e); const b = e.getBoundingClientRect(); return s.position === 'fixed' && s.display !== 'none' && b.width > 0 && parseInt(s.zIndex || 0) >= 9000 && b.top > innerHeight * 0.4; });
+    const last = [...document.querySelectorAll('body > *:not(script)')].filter(e => getComputedStyle(e).position !== 'fixed' && e.getBoundingClientRect().height > 0).pop();
+    return { top: Math.min(...fixed.map(e => e.getBoundingClientRect().top)), bottom: last.getBoundingClientRect().bottom, n: fixed.length };
+  });
+  await ctx.close();
+  if (!r.n) throw new Error('固定ボタンが見つからない');
+  if (r.bottom > r.top) throw new Error(`最後の文章の下端(${Math.round(r.bottom)})が固定ボタンの上端(${Math.round(r.top)})より下 = ${Math.round(r.bottom - r.top)}px 隠れる`);
+});
+
 test('更新履歴: サイトとREADMEで同じ文面', async () => {
   const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), rd = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   const a = [...idx.matchAll(/<li>(\d{4}\/\d\d\/\d\d [^<]*)<\/li>/g)].map(m => m[1].trim());

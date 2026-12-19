@@ -74,6 +74,10 @@ AI の直しを入れたあとは、必ず `node tests/run.js` を実行して�
 ## 7. 定期的にやること（サイトを止めないために）
 - **2か月に1回は、公開版に何か動きを入れる。** GitHub の仕様で、リポジトリに60日間動きがないと、定期実行（`.github/workflows/keepalive.yml`）が自動で止まります。止まると、Supabase（短い共有URL）も止まります。
   動きを入れる代わりに、GitHub の **Actions** 画面 → `keepalive` → **Run workflow**（手動実行）でも、実行が再開されます。
+- **年に1回は、短い共有URLのデータ量を見る。** Supabase の SQL Editor で、次を実行する（2026-12時点：47件・240 kB。無料プランの上限は500MB）。300MBを超えたら、古いURLの整理を考える。
+  ```sql
+  select count(*) as 件数, pg_size_pretty(pg_total_relation_size('public.characters')) as 容量 from public.characters;
+  ```
 - **短いURLの削除申請が届いたら**（マシュマロ）：`tools/supabase_delete.md` の手順で消す。
 
 ## 8. 困ったとき
