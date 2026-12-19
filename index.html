@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-title" content="ドール設計図館">
 <meta name="application-name" content="ドール設計図館">
 <meta name="theme-color" content="#1c2a63">
-<link rel="stylesheet" href="style.css?v=378">
+<link rel="stylesheet" href="style.css?v=379">
 </head>
 <body>
 
@@ -486,7 +486,7 @@
     <div style="font-size:.74rem;color:#aaa;margin:2px 2px 6px;">友達に見せるだけなら「閲覧用URL」(相手は読むだけで、保存の確認も出ません)。相手が自分のブラウザに保存して使うときだけ「編集できる共有URL」です。</div>
     <details class="emergency-fold share-manage">
       <summary>🔗 発行した共有URLの控え</summary>
-      <div style="font-size:.74rem;color:#999;margin:6px 0;">この端末で作った共有URL・閲覧用URLの控えです。あとから「コピー」で取り出せます。URL自体は、自分では取り消せないので、広く配らないよう気をつけてください。消したいときは、控えの「URLを削除」で、サーバーから消せます(開けなくなります)。うまくいかないときは、管理人に消してもらう申請文が作れます(マシュマロに送ります)。</div>
+      <div style="font-size:.74rem;color:#999;margin:6px 0;">この端末で作った共有URL・閲覧用URLの控えです。あとから「コピー」で取り出せます。URLを知っている人は、誰でも開けるので、広く配らないよう気をつけてください。消したいときは、控えの「URLを削除」で、サーバーから消せます(開けなくなります)。この端末の控えが消えたときは、下の「URLを貼って加える」でURLを入れ直すと、そのあと「URLを削除」できます。うまくいかないときは、管理人に消してもらう申請文が作れます(マシュマロに送ります)。</div>
       <div id="share-list"></div>
       <div class="action-btn-row" style="margin-top:6px;">
         <button type="button" class="sec" onclick="addShareByURL()">URLを貼って加える</button>
@@ -623,7 +623,7 @@
     <ul style="margin:0; padding-left:1.2em;">
       <li>データの取り扱いについて：本ツールに入っている効果の文章は、公式が配布しているサンプルキャラクターに載っている範囲だけです。それ以外のスキル・パーツは、名前だけが入っています。効果は、お手持ちのルールブックを見て、ご自分で入力してください(入力した内容は、このブラウザにだけ保存されます)。</li>
       <li>データ保存について：入力したデータはブラウザ（ローカルストレージ）に保存されます。ブラウザのデータを消すとキャラクターも消えるので、「全キャラをバックアップ」で、時々書き出しておくことをおすすめします。</li>
-      <li>共有URL・閲覧用URLについて：作るときに、「サーバーに保存する（短いURL）」か「サーバーに保存しない（長いURL）」かを選べます。保存する場合は、キャラのデータが外部のサーバー（Supabase）に残り、作ったURLはあとから取り消せません。保存しない場合は、データはURLの中に入るだけでどこにも残りませんが、URLが数千文字になり、SNSなどに貼ると途中で切れて開けないことがあります。どちらも、URLを知っている人は誰でも読み込めます。広く配らないようにご注意ください。サーバーが画像つきのデータを受け付けないときは、画像を外して、もう一度保存を試します(閲覧用のサムネイルは、小さく縮めて入れます)。それでも保存できないときは、エラーの番号を出して、長いURLに切り替えるか聞きます。自動コピーできないとき(iPhoneで多い)は、URLを全部選べる欄と「コピー」「共有する」ボタンの画面が出ます。「Load failed」「サーバーに接続できませんでした」と出るときは、通信できないか、サーバーが止まっています(10秒で打ち切ります)。そのときは、「保存しない長いURL」で作れます。</li>
+      <li>共有URL・閲覧用URLについて：作るときに、「サーバーに保存する（短いURL）」か「サーバーに保存しない（長いURL）」かを選べます。保存する場合は、キャラのデータが外部のサーバー（Supabase）に残り、作ったURLは、控えの「URLを削除」であとから消せます(この端末に控えが残っている場合。控えが消えたときは、「URLを貼って加える」で入れ直せます)。保存しない場合は、データはURLの中に入るだけでどこにも残りませんが、URLが数千文字になり、SNSなどに貼ると途中で切れて開けないことがあります。どちらも、URLを知っている人は誰でも読み込めます。広く配らないようにご注意ください。サーバーが画像つきのデータを受け付けないときは、画像を外して、もう一度保存を試します(閲覧用のサムネイルは、小さく縮めて入れます)。それでも保存できないときは、エラーの番号を出して、長いURLに切り替えるか聞きます。自動コピーできないとき(iPhoneで多い)は、URLを全部選べる欄と「コピー」「共有する」ボタンの画面が出ます。「Load failed」「サーバーに接続できませんでした」と出るときは、通信できないか、サーバーが止まっています(10秒で打ち切ります)。そのときは、「保存しない長いURL」で作れます。</li>
       <li>免責：本ツールの利用により生じた損害（データの消失など）について、制作者は責任を負えません。</li>
     </ul>
 
@@ -839,19 +839,19 @@
   </div>
 </div>
 
-<script src="data.js?v=378"></script>
-<script src="app-core.js?v=378"></script>
-<script src="app-parts.js?v=378"></script>
-<script src="app-skills.js?v=378"></script>
-<script src="app-save.js?v=378"></script>
-<script src="app-dict.js?v=378"></script>
-<script src="app-image.js?v=378"></script>
-<script src="app-intro.js?v=378"></script>
-<script src="app-ccficon.js?v=378"></script>
-<script src="app-lineup.js?v=378"></script>
-<script src="app-look.js?v=378"></script>
-<script src="app-sheetprint.js?v=378"></script>
-<script src="app-share.js?v=378"></script>
-<script src="app-main.js?v=378"></script>
+<script src="data.js?v=379"></script>
+<script src="app-core.js?v=379"></script>
+<script src="app-parts.js?v=379"></script>
+<script src="app-skills.js?v=379"></script>
+<script src="app-save.js?v=379"></script>
+<script src="app-dict.js?v=379"></script>
+<script src="app-image.js?v=379"></script>
+<script src="app-intro.js?v=379"></script>
+<script src="app-ccficon.js?v=379"></script>
+<script src="app-lineup.js?v=379"></script>
+<script src="app-look.js?v=379"></script>
+<script src="app-sheetprint.js?v=379"></script>
+<script src="app-share.js?v=379"></script>
+<script src="app-main.js?v=379"></script>
 </body>
 </html>

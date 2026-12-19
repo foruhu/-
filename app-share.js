@@ -1498,7 +1498,7 @@ function confirmIssueShare(isView) {
         </ul>
       </div>
       <button type="button" data-k="server" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">
-        <b>サーバーに保存する（短いURL）</b><br><span style="font-size:.78rem;">データを外部サーバーに保存します。作ったURLは取り消せません。一覧に控えが残ります。</span></button>
+        <b>サーバーに保存する（短いURL）</b><br><span style="font-size:.78rem;">データを外部サーバーに保存します。作ったURLは、一覧の控えの「URLを削除」で、あとから消せます。</span></button>
       <button type="button" data-k="inline" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">
         <b>サーバーに保存しない（長いURL）</b><br><span style="font-size:.78rem;">データはURLの中に入れるだけで、どこにも保存しません。URLが数千文字になり、SNSなどに貼ると途中で切れて開けないことがあります。${isView ? 'サムネイル画像は含みません。' : ''}</span></button>
       ${isView ? '' : `<label style="display:block;margin:0 0 8px;padding:8px;border:1px dashed #b04040;border-radius:8px;font-size:.78rem;color:#222;"><input type="checkbox" id="share-allow"> <b>立ち絵を、相手の「卓まとめ画像」「立ち絵並べ」に並べることを許可する</b><br>「サーバーに保存する」を選んだときだけ有効です。入るのは、いまのキャラの1枚目の立ち絵(小さく縮めたもの)です。許可は取り消せず、受け取った人は、絵を取り出せてしまいます。自分で描いた絵、または使ってよい絵だけにしてください。</label>
@@ -1561,7 +1561,7 @@ function openShareURL(token) {
 }
 
 function removeShareRecord(token) {
-  if (!confirm('この控えを一覧から消します。\n\n※URL自体は取り消されず、知っている人は開けるままです。')) return;
+  if (!confirm('この控えを一覧から消します。\n\n※URL自体は消えず、知っている人は開けるままです。URLも消したいときは、「URLを削除」を使ってください。')) return;
   setShares(getShares().filter(x => x.token !== token));
   renderShareList();
 }
@@ -1572,7 +1572,7 @@ async function deleteShareOnServer(token) {
   try {
     const rec = getShares().find(x => x.token === token);
     const nm = rec ? rec.name : '';
-    if (!confirm('「' + nm + '」の共有URLを、サーバーから削除します。\n\n・このURLを知っている人も、開けなくなります。\n・元に戻せません。\n・あなたのブラウザに保存したキャラは、消えません。\n\n削除しますか？')) return;
+    if (!confirm('「' + nm + '」の共有URLを、サーバーから削除します。\n\n・このURLを知っている人も、開けなくなります。\n・元に戻せません。\n・あなたのブラウザに保存したキャラは、消えません。\n・同じキャラをもう一度共有すると、別のURLになります。\n\n削除しますか？')) return;
     let res;
     try {
       res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/rpc/delete_character_by_token`, {

@@ -260,6 +260,13 @@ for (const [w, h] of [[320, 568], [375, 667], [390, 844], [667, 375]]) test(`ス
   if (r.bottom > r.top) throw new Error(`最後の文章の下端(${Math.round(r.bottom)})が固定ボタンの上端(${Math.round(r.top)})より下 = ${Math.round(r.bottom - r.top)}px 隠れる`);
 });
 
+test('削除の確認文と控えの案内に、必要な文がある', async () => {
+  const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), js = fs.readFileSync(path.join(ROOT, 'app-share.js'), 'utf8');
+  if (!/控えが消えたとき[^<]*URLを貼って加える/.test(idx)) throw new Error('控えが消えたときの案内がない');
+  if (/自分では取り消せない/.test(idx)) throw new Error('「自分では取り消せない」が残っている(削除できるのと矛盾)');
+  if (!/別のURLになります/.test(js)) throw new Error('削除の確認に「別のURLになります」がない');
+});
+
 test('更新履歴: サイトとREADMEで同じ文面', async () => {
   const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), rd = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   const a = [...idx.matchAll(/<li>(\d{4}\/\d\d\/\d\d [^<]*)<\/li>/g)].map(m => m[1].trim());
