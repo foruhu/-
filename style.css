@@ -782,3 +782,13 @@ body.view-mode .parts-table tr.part-memo-row textarea { padding-top: 0; padding-
   html:not(.parts-oneline) .parts-table tbody > tr:not(.part-memo-row) { border-top: 1px solid rgba(255,255,255,.14); }
   html:not(.parts-oneline) .parts-table tbody > tr:not(.part-memo-row):first-child { border-top: 0; }
 }
+
+/* ホームへ戻る札（狐狼の紋つき）。行き先は札の href を書き換える */
+.home-tag{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 11px 0 7px;border:1px solid #5a2a2a;border-radius:18px;color:#c9a0a0;background:transparent;font-size:13px;font-weight:700;line-height:1;text-decoration:none;white-space:nowrap;flex:none}
+.home-tag:hover{text-decoration:underline}
+.home-tag:focus-visible{outline:2px solid #c9a0a0;outline-offset:2px}
+.home-tag svg{width:18px;height:20px;flex:none}
+.home-tag-row{margin:0 0 6px;max-width:100%}
+/* 明るい画面は全体を反転して作るので、紋の色だけ元に戻す */
+html.theme-light .home-tag svg{filter:invert(1) hue-rotate(180deg)}
+@media print{.home-tag-row{display:none!important}}
